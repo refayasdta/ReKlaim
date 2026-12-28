@@ -3,13 +3,14 @@ import {
   AppWindow,
   Check,
   CheckCircle2,
-  ChevronRight,
   Download,
   Globe,
-  Maximize2,
+  Layers,
   Play,
   RefreshCw,
   ShieldCheck,
+  Sliders,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -21,12 +22,18 @@ import { useAppStore } from "../../store/AppContext";
 import type {
   BloatPresetItem,
   ExecutePlanReport,
+  GalleryMediaItem,
   SecurityOverview,
   StorageChecklistItem,
 } from "../../types/device";
-import { StorageExpandedModal } from "./StorageExpandedModal";
+import {
+  StorageExpandedModal,
+  type StorageModalTab,
+} from "./StorageExpandedModal";
 
 type ProfileId = "balanced" | "ad_free" | "deep_boost" | "custom";
+
+const STORAGE_TICK_COUNT = 38;
 
 export function DashboardView() {
   const {
@@ -47,8 +54,16 @@ export function DashboardView() {
   const [checkedStorageIds, setCheckedStorageIds] = useState<Set<string>>(
     new Set()
   );
+
+  const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>([]);
+  const [checkedGalleryPaths, setCheckedGalleryPaths] = useState<Set<string>>(
+    new Set()
+  );
+
   const [isScanningStorage, setIsScanningStorage] = useState(false);
   const [isStorageExpanded, setIsStorageExpanded] = useState(false);
+  const [storageInitialTab, setStorageInitialTab] =
+    useState<StorageModalTab>("all");
 
   const [activeProfile, setActiveProfile] = useState<ProfileId>("balanced");
 
@@ -66,9 +81,10 @@ export function DashboardView() {
     if (!telemetry) return;
     setIsScanningStorage(true);
     try {
-      const [presets, stor, sec] = await Promise.all([
+      const [presets, stor, gal, sec] = await Promise.all([
         ipc.getOemBloatPresets(telemetry.oemProfile.catalogKey),
         ipc.scanStorageChecklist(telemetry.serial),
+        ipc.scanDeviceGallery(telemetry.serial),
         ipc.scanSecurityOverview(telemetry.serial),
       ]);
 
@@ -83,6 +99,9 @@ export function DashboardView() {
         new Set(stor.filter((s) => s.safeByDefault).map((s) => s.id))
       );
 
+      setGalleryItems(gal);
+      setCheckedGalleryPaths(new Set());
+
       setSecurityOverview(sec);
       setIncludeSecurityAudit(true);
       setActiveProfile("balanced");
@@ -92,41 +111,49 @@ export function DashboardView() {
   }, [telemetry]);
 
   useEffect(() => {
-    // Defer initial background module scan slightly so entering page transitions never contend for main thread
     const id = window.setTimeout(() => {
       loadDeviceModules();
     }, 320);
     return () => window.clearTimeout(id);
   }, [loadDeviceModules]);
 
-  const rescanStorageOnly = useCallback(async () => {
+  const rescanStorageAndGallery = useCallback(async () => {
     if (!telemetry) return;
     setIsScanningStorage(true);
     try {
-      const stor = await ipc.scanStorageChecklist(telemetry.serial);
+      const [stor, gal] = await Promise.all([
+        ipc.scanStorageChecklist(telemetry.serial),
+        ipc.scanDeviceGallery(telemetry.serial),
+      ]);
       setStorageItems(stor);
       setCheckedStorageIds(
         new Set(stor.filter((s) => s.safeByDefault).map((s) => s.id))
       );
+      setGalleryItems(gal);
+      setCheckedGalleryPaths((prev) => {
+        const valid = new Set(gal.map((g) => g.path));
+        return new Set(Array.from(prev).filter((p) => valid.has(p)));
+      });
     } finally {
       setIsScanningStorage(false);
     }
   }, [telemetry]);
 
   const selectedStorageBytes = useMemo(() => {
-    return storageItems
+    const checklistSum = storageItems
       .filter((i) => checkedStorageIds.has(i.id))
       .reduce((acc, cur) => acc + cur.sizeBytes, 0);
-  }, [storageItems, checkedStorageIds]);
-
-  const totalFoundStorageBytes = useMemo(() => {
-    return storageItems.reduce((acc, cur) => acc + cur.sizeBytes, 0);
-  }, [storageItems]);
+    const gallerySum = galleryItems
+      .filter((g) => checkedGalleryPaths.has(g.path))
+      .reduce((acc, cur) => acc + cur.sizeBytes, 0);
+    return checklistSum + gallerySum;
+  }, [storageItems, checkedStorageIds, galleryItems, checkedGalleryPaths]);
 
   const totalSelectedTasks =
     checkedBloatPackages.size +
     (enablePrivateDns ? 1 : 0) +
     checkedStorageIds.size +
+    checkedGalleryPaths.size +
     (includeSecurityAudit ? 1 : 0);
 
   if (!telemetry) return null;
@@ -139,6 +166,16 @@ export function DashboardView() {
       : telemetry.transport === "wireless"
       ? "Wireless Wi-Fi"
       : "Demo";
+
+  const filledTicks = Math.round(
+    (Math.min(100, Math.max(0, telemetry.storage.usedPercent)) / 100) *
+      STORAGE_TICK_COUNT
+  );
+
+  function openStorageModal(tab: StorageModalTab) {
+    setStorageInitialTab(tab);
+    setIsStorageExpanded(true);
+  }
 
   function applyProfilePreset(profile: ProfileId) {
     setActiveProfile(profile);
@@ -232,30 +269,35 @@ export function DashboardView() {
       const trimCaches = storageItems.some(
         (s) => checkedStorageIds.has(s.id) && s.actionKind === "trim_caches"
       );
-      const deletePaths = storageItems
+      const checklistPaths = storageItems
         .filter(
           (s) => checkedStorageIds.has(s.id) && s.actionKind === "delete_path"
         )
         .map((s) => s.path);
+
+      const allDeletePaths = Array.from(
+        new Set([...checklistPaths, ...Array.from(checkedGalleryPaths)])
+      );
 
       const report = await ipc.executeDashboardPlan({
         serial: telemetry.serial,
         debloatPackages: Array.from(checkedBloatPackages),
         enablePrivateDns,
         trimSystemCaches: trimCaches,
-        deleteStoragePaths: deletePaths,
+        deleteStoragePaths: allDeletePaths,
         runSecurityAudit: includeSecurityAudit,
       });
       setExecutionReport(report);
-      await refreshActiveTelemetry();
+      setCheckedGalleryPaths(new Set());
+      await Promise.all([refreshActiveTelemetry(), rescanStorageAndGallery()]);
     } finally {
       setIsExecuting(false);
     }
   }
 
   return (
-    <div className="h-screen w-screen bg-paper-canvas text-charcoal-900 flex flex-col overflow-hidden select-none">
-      {/* Shared Fixed-Position Top Bar (Zero Logo Shift Across Pages) */}
+    <div className="h-screen w-screen bg-transparent text-charcoal-900 flex flex-col overflow-hidden select-none">
+      {/* Shared Fixed-Position Top Bar (Opaque Disconnect Button) */}
       <AppTopBar
         onLogoClick={openAboutPage}
         rightSlot={
@@ -269,284 +311,242 @@ export function DashboardView() {
         }
       />
 
-      {/* macOS Six-Widget Bento Dashboard */}
-      <main className="flex-1 min-h-0 px-8 pb-6 pt-1 overflow-y-auto lg:overflow-hidden">
-        <div className="h-full max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-2 gap-4">
-          {/* CARD 1: macOS "About This Phone" Hardware Card with Semi-3D Angled Smartphone Render */}
-          <section className="lg:col-span-4 rounded-[24px] bg-paper-card border border-paper-line/90 shadow-macos p-5 flex flex-col justify-between gap-3 min-h-0 group">
-            <div className="flex items-center gap-3.5 min-h-0">
-              {/* Semi-3D Angled Smartphone Showcase */}
-              <div className="w-[112px] h-[134px] rounded-2xl bg-paper-canvas/90 border border-paper-line/80 p-1.5 flex items-center justify-center shrink-0 overflow-visible">
-                <img
-                  src={phoneImageSrc}
-                  alt={telemetry.marketingName}
-                  draggable={false}
-                  className="max-h-[126px] max-w-full object-contain transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-hover:-rotate-1"
-                />
-              </div>
+      {/* Full-Viewport Non-Scrolling 3-Row Layout with Solid Opaque Cards */}
+      <main className="flex-1 min-h-0 px-8 pb-5 pt-0.5 overflow-hidden">
+        <div className="h-full max-w-[1440px] mx-auto grid grid-cols-12 grid-rows-[auto_auto_minmax(0,1fr)] gap-3">
+          {/* ==================== ROW 1: 8 COLS + 4 COLS ==================== */}
 
-              {/* Device Identity & Connection */}
-              <div className="flex-1 min-w-0 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-charcoal-500">
-                    <span className="w-2 h-2 rounded-full bg-tone-sage shrink-0" />
-                    <span>{connectionLabel}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={refreshActiveTelemetry}
-                    title="Refresh"
-                    className="w-7 h-7 rounded-full bg-paper-subtle hover:bg-paper-strong text-charcoal-700 flex items-center justify-center transition-colors duration-150 shrink-0"
-                  >
-                    <RefreshCw
-                      size={13}
-                      strokeWidth={1.6}
-                      className={isLoadingTelemetry ? "animate-spin" : ""}
-                    />
-                  </button>
+          {/* ROW 1 LEFT (8 cols): Connected Device Overview */}
+          <section className="col-span-8 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col justify-between gap-2.5 min-h-0">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-14 rounded-xl bg-paper-canvas border border-paper-line p-1 flex items-center justify-center shrink-0">
+                  <img
+                    src={phoneImageSrc}
+                    alt={telemetry.marketingName}
+                    draggable={false}
+                    className="max-h-full max-w-full object-contain"
+                  />
                 </div>
-
-                <div>
-                  <h2 className="text-[19px] font-semibold text-charcoal-900 tracking-tight leading-snug truncate">
+                <div className="min-w-0">
+                  <div className="text-[11.5px] text-charcoal-500">
+                    Connected device
+                  </div>
+                  <h2 className="text-[20px] font-semibold text-charcoal-900 tracking-tight leading-tight truncate">
                     {telemetry.marketingName}
                   </h2>
-                  <p className="font-display font-light text-[13.5px] text-charcoal-500 truncate">
-                    {telemetry.oemProfile.skinName} · Android{" "}
-                    {telemetry.androidVersion}
-                  </p>
                 </div>
+              </div>
 
-                <div className="text-[11.5px] text-charcoal-400 tabular-nums truncate">
-                  Model {telemetry.model}
+              <button
+                type="button"
+                onClick={refreshActiveTelemetry}
+                className="h-8 px-3 rounded-xl bg-paper-canvas hover:bg-paper-subtle border border-paper-line text-[12px] font-medium text-charcoal-900 inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0"
+              >
+                <RefreshCw
+                  size={12}
+                  strokeWidth={1.7}
+                  className={isLoadingTelemetry ? "animate-spin" : ""}
+                />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {/* 4 Horizontal Stat Sub-Cards */}
+            <div className="grid grid-cols-4 gap-2 tabular-nums">
+              <div className="rounded-xl bg-paper-canvas border border-paper-line px-3 py-2">
+                <div className="text-[11px] text-charcoal-500">Connection</div>
+                <div className="mt-0.5 text-[13.5px] font-semibold text-charcoal-900 truncate">
+                  {connectionLabel}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-paper-canvas border border-paper-line px-3 py-2">
+                <div className="text-[11px] text-charcoal-500">OS skin</div>
+                <div className="mt-0.5 text-[13.5px] font-semibold text-charcoal-900 truncate">
+                  {telemetry.oemProfile.skinName}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-paper-canvas border border-paper-line px-3 py-2">
+                <div className="text-[11px] text-charcoal-500">RAM free</div>
+                <div className="mt-0.5 text-[13.5px] font-semibold text-charcoal-900">
+                  {formatBytes(telemetry.memory.availableBytes)}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-paper-canvas border border-paper-line px-3 py-2">
+                <div className="text-[11px] text-charcoal-500">Battery</div>
+                <div className="mt-0.5 text-[13.5px] font-semibold text-charcoal-900">
+                  {telemetry.battery.levelPercent}%
                 </div>
               </div>
             </div>
 
-            {/* macOS Storage Capacity Bar + Compact Specs */}
-            <div className="space-y-2.5">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11.5px] text-charcoal-500 tabular-nums">
-                  <span>{formatPercent(telemetry.storage.usedPercent)} storage used</span>
-                  <span>
-                    {formatBytes(telemetry.storage.freeBytes)} free /{" "}
-                    {formatBytes(telemetry.storage.totalBytes)}
-                  </span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-paper-subtle overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-charcoal-900"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.max(4, telemetry.storage.usedPercent)
-                      )}%`,
-                    }}
-                  />
-                </div>
+            {/* Compact 3-Column Spec Check Strip */}
+            <div className="grid grid-cols-3 gap-2 text-[11.5px] text-charcoal-700 tabular-nums">
+              <div className="flex items-center gap-1.5 truncate">
+                <span className="w-3.5 h-3.5 rounded-full bg-paper-subtle text-charcoal-700 flex items-center justify-center shrink-0">
+                  <Check size={9} strokeWidth={2.5} />
+                </span>
+                <span className="truncate">Model {telemetry.model}</span>
               </div>
-
-              <div className="grid grid-cols-2 gap-2 tabular-nums">
-                <div className="rounded-xl bg-paper-canvas/90 border border-paper-line px-3 py-2 flex items-center justify-between">
-                  <span className="text-[11.5px] text-charcoal-400">RAM free</span>
-                  <span className="text-[13px] font-medium text-charcoal-900">
-                    {formatBytes(telemetry.memory.availableBytes)}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-paper-canvas/90 border border-paper-line px-3 py-2 flex items-center justify-between">
-                  <span className="text-[11.5px] text-charcoal-400">battery</span>
-                  <span className="text-[13px] font-medium text-charcoal-900">
-                    {telemetry.battery.levelPercent}%
-                  </span>
-                </div>
+              <div className="flex items-center gap-1.5 truncate">
+                <span className="w-3.5 h-3.5 rounded-full bg-paper-subtle text-charcoal-700 flex items-center justify-center shrink-0">
+                  <Check size={9} strokeWidth={2.5} />
+                </span>
+                <span className="truncate">
+                  Android {telemetry.androidVersion} (SDK {telemetry.sdkInt})
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 truncate">
+                <span className="w-3.5 h-3.5 rounded-full bg-paper-subtle text-charcoal-700 flex items-center justify-center shrink-0">
+                  <Check size={9} strokeWidth={2.5} />
+                </span>
+                <span className="truncate">
+                  {formatBytes(telemetry.storage.freeBytes)} free of{" "}
+                  {formatBytes(telemetry.storage.totalBytes)}
+                </span>
               </div>
             </div>
           </section>
 
-          {/* CARD 2: Bloatware & Ads (macOS Grouped Settings List) */}
-          <section className="lg:col-span-4 rounded-[24px] bg-paper-card border border-paper-line/90 shadow-macos p-5 flex flex-col justify-between gap-3 min-h-0">
-            <div className="flex items-center justify-between gap-2 shrink-0">
-              <h2 className="text-[18px] font-medium text-charcoal-900 tracking-tight">
-                bloatware & ads
-              </h2>
-              <span className="text-[12px] text-charcoal-400 tabular-nums">
-                {checkedBloatPackages.size + (enablePrivateDns ? 1 : 0)}
+          {/* ROW 1 RIGHT (4 cols): Queued Summary & Circular Execute Button */}
+          <section className="col-span-4 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col justify-between gap-2 min-h-0">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[11.5px] text-charcoal-500">
+                  Queued tasks
+                </div>
+                <div className="text-[21px] font-semibold text-charcoal-900 tracking-tight leading-tight tabular-nums">
+                  {formatBytes(selectedStorageBytes)}
+                </div>
+              </div>
+
+              <span className="h-7 px-2.5 rounded-lg bg-paper-canvas border border-paper-line text-[11.5px] font-medium text-charcoal-900 inline-flex items-center tabular-nums">
+                {totalSelectedTasks} queued
               </span>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
-              <div className="rounded-2xl bg-paper-canvas/85 border border-paper-line divide-y divide-paper-line">
-                <div
-                  role="checkbox"
-                  aria-checked={enablePrivateDns}
-                  tabIndex={0}
-                  onClick={() => {
-                    setEnablePrivateDns((v) => !v);
-                    setActiveProfile("custom");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setEnablePrivateDns((v) => !v);
-                      setActiveProfile("custom");
-                    }
-                  }}
-                  className="cursor-pointer px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-paper-subtle/50 transition-colors duration-150 first:rounded-t-2xl last:rounded-b-2xl"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Globe size={15} strokeWidth={1.6} className="text-charcoal-500 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-charcoal-900 truncate">
-                        Private DNS ad-guard
-                      </div>
-                      <div className="text-[11px] text-charcoal-400 truncate">
-                        dns.adguard-dns.com
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center shrink-0 ${
-                      enablePrivateDns
-                        ? "bg-charcoal-900 border-charcoal-900 text-paper-canvas"
-                        : "bg-paper-card border-paper-lineStrong"
-                    }`}
-                  >
-                    {enablePrivateDns && <Check size={11} strokeWidth={2.6} />}
-                  </span>
+            <div className="flex items-center justify-between gap-4">
+              <dl className="flex-1 space-y-1 text-[12px] tabular-nums">
+                <div className="flex items-center justify-between text-charcoal-500">
+                  <dt>Bloatware & DNS</dt>
+                  <dd className="font-medium text-charcoal-900">
+                    {checkedBloatPackages.size + (enablePrivateDns ? 1 : 0)}
+                  </dd>
                 </div>
+                <div className="flex items-center justify-between text-charcoal-500">
+                  <dt>Files & caches</dt>
+                  <dd className="font-medium text-charcoal-900">
+                    {checkedStorageIds.size}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between text-charcoal-500">
+                  <dt>Gallery media</dt>
+                  <dd className="font-medium text-charcoal-900">
+                    {checkedGalleryPaths.size}
+                  </dd>
+                </div>
+              </dl>
 
-                {bloatPresets.map((item) => {
-                  const isChecked = checkedBloatPackages.has(item.packageName);
-                  return (
-                    <div
-                      key={item.packageName}
-                      role="checkbox"
-                      aria-checked={isChecked}
-                      tabIndex={0}
-                      onClick={() => {
-                        setCheckedBloatPackages((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(item.packageName)) next.delete(item.packageName);
-                          else next.add(item.packageName);
-                          return next;
-                        });
-                        setActiveProfile("custom");
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setCheckedBloatPackages((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(item.packageName)) next.delete(item.packageName);
-                            else next.add(item.packageName);
-                            return next;
-                          });
-                          setActiveProfile("custom");
-                        }
-                      }}
-                      className="cursor-pointer px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-paper-subtle/50 transition-colors duration-150 first:rounded-t-2xl last:rounded-b-2xl"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <AppWindow
-                          size={15}
-                          strokeWidth={1.6}
-                          className="text-charcoal-500 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-medium text-charcoal-900 truncate">
-                            {item.label}
-                          </div>
-                          <div className="text-[11px] text-charcoal-400 truncate">
-                            {item.packageName}
-                          </div>
-                        </div>
-                      </div>
-                      <span
-                        className={`w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center shrink-0 ${
-                          isChecked
-                            ? "bg-charcoal-900 border-charcoal-900 text-paper-canvas"
-                            : "bg-paper-card border-paper-lineStrong"
-                        }`}
-                      >
-                        {isChecked && <Check size={11} strokeWidth={2.6} />}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              <button
+                type="button"
+                disabled={totalSelectedTasks === 0 || isExecuting}
+                onClick={handleExecuteAll}
+                aria-label="Execute selected features"
+                className="w-20 h-20 rounded-full bg-charcoal-900 hover:bg-charcoal-800 active:scale-[0.97] disabled:opacity-35 text-paper-canvas shadow-macos-knob flex flex-col items-center justify-center gap-0.5 transition-[background-color,transform,opacity] duration-150 shrink-0"
+              >
+                {isExecuting ? (
+                  <RefreshCw size={16} strokeWidth={1.8} className="animate-spin" />
+                ) : (
+                  <Play size={16} strokeWidth={1.8} className="ml-0.5" />
+                )}
+                <span className="text-[11.5px] font-medium tracking-tight">
+                  {isExecuting ? "running" : "execute"}
+                </span>
+              </button>
             </div>
           </section>
 
-          {/* CARD 3: Storage & Cleaner Widget (Tilts & Shifts Back as Off-Screen Bigger Card Replaces It) */}
+          {/* ==================== ROW 2: 6 COLS + 6 COLS ==================== */}
+
+          {/* ROW 2 LEFT (6 cols): Storage & Cleaner + Gallery (Entire Card Clickable, No Buttons) */}
           <section
             role="button"
             tabIndex={0}
-            onClick={() => setIsStorageExpanded(true)}
+            onClick={() => openStorageModal("all")}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") setIsStorageExpanded(true);
+              if (e.key === "Enter" || e.key === " ") openStorageModal("all");
             }}
             style={{
               transform: isStorageExpanded
-                ? "translate3d(-26px, 6px, 0) scale(0.93) rotate(-2.8deg)"
+                ? "translate3d(-24px, 6px, 0) scale(0.95) rotate(-2.2deg)"
                 : "translate3d(0, 0, 0) scale(1) rotate(0deg)",
-              opacity: isStorageExpanded ? 0.35 : 1,
+              opacity: isStorageExpanded ? 0.4 : 1,
               transition:
-                "transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 340ms ease, box-shadow 150ms ease, border-color 150ms ease",
+                "transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 340ms ease",
             }}
-            className="lg:col-span-4 rounded-[24px] bg-paper-card hover:shadow-macos-hover border border-paper-line/90 hover:border-paper-lineStrong shadow-macos p-5 flex flex-col justify-between gap-3 cursor-pointer min-h-0 group will-change-transform"
+            className="col-span-6 rounded-[20px] bg-paper-card hover:bg-paper-canvas/60 border border-paper-line hover:border-paper-lineStrong shadow-macos px-5 py-4 flex flex-col justify-between gap-3 cursor-pointer will-change-transform min-h-0"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[18px] font-medium text-charcoal-900 tracking-tight">
-                storage & cleaner
-              </h2>
-              <span className="w-7 h-7 rounded-full bg-paper-subtle group-hover:bg-charcoal-900 group-hover:text-paper-canvas text-charcoal-700 flex items-center justify-center transition-colors duration-150">
-                <Maximize2 size={13} strokeWidth={1.7} />
-              </span>
-            </div>
-
-            <div className="space-y-1 tabular-nums">
-              <div className="text-[34px] font-medium text-charcoal-900 leading-none tracking-tight">
-                {formatBytes(selectedStorageBytes)}
+            <div>
+              <div className="text-[11.5px] text-charcoal-500">
+                Storage & cleaner
               </div>
-              <p className="font-display font-light text-[13.5px] text-charcoal-500">
-                of {formatBytes(totalFoundStorageBytes)} selected
-              </p>
+              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                <span className="text-[24px] font-semibold text-charcoal-900 tracking-tight leading-none">
+                  {formatBytes(telemetry.storage.usedBytes)}
+                </span>
+                <span className="text-[13px] text-charcoal-500">
+                  of {formatBytes(telemetry.storage.totalBytes)}
+                </span>
+              </div>
             </div>
 
-            <div className="rounded-xl bg-paper-canvas/90 border border-paper-line px-3.5 py-2.5 flex items-center justify-between text-[13px]">
-              <span className="text-charcoal-700 tabular-nums">
-                {checkedStorageIds.size} / {storageItems.length} items
-              </span>
-              <span className="text-charcoal-500 group-hover:text-charcoal-900 font-medium inline-flex items-center gap-0.5">
-                <span>checklist</span>
-                <ChevronRight size={14} strokeWidth={1.8} />
-              </span>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between h-5">
+                {Array.from({ length: STORAGE_TICK_COUNT }, (_, idx) => {
+                  const isFilled = idx < filledTicks;
+                  return (
+                    <span
+                      key={idx}
+                      className={`w-[5px] h-full rounded-full ${
+                        isFilled ? "bg-charcoal-900" : "bg-paper-subtle"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+              <div className="text-[12px] text-charcoal-500 tabular-nums">
+                {formatPercent(telemetry.storage.usedPercent)} used ·{" "}
+                {checkedStorageIds.size + checkedGalleryPaths.size} items (
+                {formatBytes(selectedStorageBytes)}) selected
+              </div>
             </div>
           </section>
 
-          {/* CARD 4: Cleanup Profiles Widget */}
-          <section className="lg:col-span-5 rounded-[24px] bg-paper-card border border-paper-line/90 shadow-macos p-5 flex flex-col justify-between gap-3 min-h-0">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[18px] font-medium text-charcoal-900 tracking-tight">
-                cleanup profiles
-              </h2>
+          {/* ROW 2 RIGHT (6 cols): Cleanup Profiles */}
+          <section className="col-span-6 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col justify-between gap-2 min-h-0">
+            <div className="flex items-center justify-between border-b border-paper-line pb-2">
+              <span className="text-[12.5px] font-medium text-charcoal-900 relative after:content-[''] after:absolute after:left-0 after:right-0 after:-bottom-[9px] after:h-[2px] after:bg-charcoal-900">
+                Cleanup profiles
+              </span>
 
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={exportProfileJson}
-                  title="Export JSON profile"
-                  className="h-7 px-2.5 rounded-lg bg-paper-subtle hover:bg-paper-strong text-[12px] font-medium text-charcoal-800 inline-flex items-center gap-1.5 transition-colors duration-150"
+                  className="h-6 px-2 rounded-lg bg-paper-canvas hover:bg-paper-subtle border border-paper-line text-[11px] font-medium text-charcoal-800 inline-flex items-center gap-1 transition-colors duration-150"
                 >
-                  <Download size={12} strokeWidth={1.7} />
+                  <Download size={11} strokeWidth={1.7} />
                   <span>export</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  title="Import JSON profile"
-                  className="h-7 px-2.5 rounded-lg bg-paper-subtle hover:bg-paper-strong text-[12px] font-medium text-charcoal-800 inline-flex items-center gap-1.5 transition-colors duration-150"
+                  className="h-6 px-2 rounded-lg bg-paper-canvas hover:bg-paper-subtle border border-paper-line text-[11px] font-medium text-charcoal-800 inline-flex items-center gap-1 transition-colors duration-150"
                 >
-                  <Upload size={12} strokeWidth={1.7} />
+                  <Upload size={11} strokeWidth={1.7} />
                   <span>import</span>
                 </button>
                 <input
@@ -559,143 +559,243 @@ export function DashboardView() {
               </div>
             </div>
 
-            <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="space-y-1.5">
               {(
                 [
-                  ["balanced", "balanced", "Ads + safe caches"],
-                  ["ad_free", "ad-free", "OEM ads + DNS"],
-                  ["deep_boost", "low-RAM", "Full bloat + media"],
-                ] as [ProfileId, string, string][]
-              ).map(([id, title, desc]) => {
+                  ["balanced", "Balanced clean", "100%", Sparkles, "Ads + safe caches"],
+                  ["ad_free", "OEM ad-free", "76%", Sliders, "OEM ads + Private DNS"],
+                  ["deep_boost", "Low-RAM boost", "58%", Layers, "Full bloat + media caches"],
+                ] as const
+              ).map(([id, label, widthPct, Icon, meta]) => {
                 const active = activeProfile === id;
                 return (
                   <button
                     key={id}
                     type="button"
                     onClick={() => applyProfilePreset(id)}
-                    className={`text-left rounded-2xl border p-3.5 transition-colors duration-150 flex flex-col justify-between gap-2 ${
-                      active
-                        ? "bg-charcoal-900 border-charcoal-900 text-paper-canvas shadow-macos-knob"
-                        : "bg-paper-canvas/90 hover:bg-paper-subtle border-paper-line text-charcoal-900"
-                    }`}
+                    className="w-full relative h-8 rounded-xl bg-paper-canvas hover:bg-paper-subtle border border-paper-line overflow-hidden flex items-center justify-between px-3 text-[12.5px] transition-colors duration-150"
                   >
-                    <div className="text-[13.5px] font-medium">{title}</div>
-                    <div
-                      className={`font-display font-light text-[12px] leading-snug ${
-                        active ? "text-paper-subtle" : "text-charcoal-500"
+                    <span
+                      style={{ width: widthPct }}
+                      className={`absolute inset-y-0 left-0 rounded-xl transition-colors duration-150 ${
+                        active ? "bg-paper-strong" : "bg-paper-subtle"
                       }`}
-                    >
-                      {desc}
-                    </div>
+                    />
+                    <span className="relative z-10 flex items-center gap-2 font-medium text-charcoal-900">
+                      <Icon size={13} strokeWidth={1.7} className="text-charcoal-700" />
+                      <span>{label}</span>
+                    </span>
+                    <span className="relative z-10 text-[11.5px] font-medium text-charcoal-500">
+                      {active ? "Active" : meta}
+                    </span>
                   </button>
                 );
               })}
             </div>
           </section>
 
-          {/* CARD 5: Security Auditor (macOS Grouped Inset List) */}
-          <section className="lg:col-span-4 rounded-[24px] bg-paper-card border border-paper-line/90 shadow-macos p-5 flex flex-col justify-between gap-3 min-h-0">
-            <div className="flex items-center justify-between gap-2 shrink-0">
-              <h2 className="text-[18px] font-medium text-charcoal-900 tracking-tight">
-                security auditor
-              </h2>
+          {/* ==================== ROW 3: 6 COLS + 6 COLS (FILLS REMAINING VIEWPORT) ==================== */}
 
+          {/* ROW 3 LEFT (6 cols): Bloatware & Ads */}
+          <section className="col-span-6 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col gap-2 min-h-0 overflow-hidden">
+            <div className="flex items-center justify-between shrink-0">
+              <h3 className="text-[14.5px] font-semibold text-charcoal-900">
+                Bloatware & ads
+              </h3>
+              <span className="text-[11.5px] text-charcoal-500 tabular-nums">
+                {checkedBloatPackages.size + (enablePrivateDns ? 1 : 0)} active
+              </span>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
               <div
-                role="checkbox"
-                aria-checked={includeSecurityAudit}
+                role="switch"
+                aria-checked={enablePrivateDns}
                 tabIndex={0}
                 onClick={() => {
-                  setIncludeSecurityAudit((v) => !v);
+                  setEnablePrivateDns((v) => !v);
                   setActiveProfile("custom");
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    setIncludeSecurityAudit((v) => !v);
+                    setEnablePrivateDns((v) => !v);
                     setActiveProfile("custom");
                   }
                 }}
-                className={`cursor-pointer w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center shrink-0 ${
-                  includeSecurityAudit
-                    ? "bg-charcoal-900 border-charcoal-900 text-paper-canvas"
-                    : "bg-paper-card border-paper-lineStrong"
-                }`}
+                className="cursor-pointer rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3"
               >
-                {includeSecurityAudit && <Check size={11} strokeWidth={2.6} />}
-              </div>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
-              <div className="rounded-2xl bg-paper-canvas/85 border border-paper-line divide-y divide-paper-line">
-                <div className="px-3.5 py-2.5 flex items-center justify-between tabular-nums">
-                  <div className="flex items-center gap-2 text-[13px] font-medium text-charcoal-900">
-                    <ShieldCheck size={15} strokeWidth={1.6} className="text-tone-sage" />
-                    <span>{securityOverview?.totalUserApps ?? 0} user apps</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Globe size={15} strokeWidth={1.6} className="text-charcoal-700 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-charcoal-900 truncate">
+                      Private DNS ad-guard
+                    </div>
+                    <div className="text-[11px] text-charcoal-500 truncate">
+                      dns.adguard-dns.com
+                    </div>
                   </div>
-                  {(securityOverview?.sideloadedCount ?? 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-tone-ochreBg text-tone-ochre text-[11px] font-medium">
-                      {securityOverview?.sideloadedCount} sideloaded
-                    </span>
-                  )}
                 </div>
 
-                {securityOverview && securityOverview.findings.length > 0 ? (
-                  securityOverview.findings.slice(0, 2).map((f) => (
-                    <div key={f.packageName} className="px-3.5 py-2 space-y-0.5">
-                      <div className="text-[12px] font-medium text-charcoal-900 truncate">
-                        {f.packageName}
-                      </div>
-                      <div className="text-[11px] text-charcoal-400 truncate">
-                        {f.riskNote}
+                <span
+                  className={`w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors duration-150 ${
+                    enablePrivateDns
+                      ? "bg-charcoal-900 justify-end"
+                      : "bg-paper-strong justify-start"
+                  }`}
+                >
+                  <span className="w-4 h-4 rounded-full bg-paper-card shadow-macos-pill" />
+                </span>
+              </div>
+
+              {bloatPresets.map((item) => {
+                const isChecked = checkedBloatPackages.has(item.packageName);
+                return (
+                  <div
+                    key={item.packageName}
+                    role="switch"
+                    aria-checked={isChecked}
+                    tabIndex={0}
+                    onClick={() => {
+                      setCheckedBloatPackages((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(item.packageName)) next.delete(item.packageName);
+                        else next.add(item.packageName);
+                        return next;
+                      });
+                      setActiveProfile("custom");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setCheckedBloatPackages((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(item.packageName)) next.delete(item.packageName);
+                          else next.add(item.packageName);
+                          return next;
+                        });
+                        setActiveProfile("custom");
+                      }
+                    }}
+                    className="cursor-pointer rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AppWindow
+                        size={15}
+                        strokeWidth={1.6}
+                        className="text-charcoal-700 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium text-charcoal-900 truncate">
+                          {item.label}
+                        </div>
+                        <div className="text-[11px] text-charcoal-500 truncate">
+                          {item.packageName}
+                        </div>
                       </div>
                     </div>
-                  ))
-                ) : (
-                  <div className="px-3.5 py-2.5 text-[12.5px] text-charcoal-400">
-                    No unknown-source sideloads
+
+                    <span
+                      className={`w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors duration-150 ${
+                        isChecked
+                          ? "bg-charcoal-900 justify-end"
+                          : "bg-paper-strong justify-start"
+                      }`}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-paper-card shadow-macos-pill" />
+                    </span>
                   </div>
-                )}
-              </div>
+                );
+              })}
             </div>
           </section>
 
-          {/* CARD 6: Square macOS Action Widget with Circular Execute Button Inside */}
-          <section className="lg:col-span-3 aspect-square max-h-full mx-auto w-full rounded-[24px] bg-paper-card border border-paper-line/90 shadow-macos p-5 flex flex-col items-center justify-between text-center">
-            <div className="text-[12px] text-charcoal-400 tabular-nums">
-              {totalSelectedTasks} queued
+          {/* ROW 3 RIGHT (6 cols): Security Auditor */}
+          <section className="col-span-6 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col gap-2 min-h-0 overflow-hidden">
+            <div className="flex items-center justify-between shrink-0">
+              <h3 className="text-[14.5px] font-semibold text-charcoal-900">
+                Security auditor
+              </h3>
+              <span className="text-[11.5px] text-charcoal-500 tabular-nums">
+                {securityOverview?.totalUserApps ?? 0} apps
+              </span>
             </div>
 
-            <div className="p-2.5 rounded-full bg-paper-canvas border border-paper-line/80">
-              <button
-                type="button"
-                disabled={totalSelectedTasks === 0 || isExecuting}
-                onClick={handleExecuteAll}
-                aria-label="Execute selected features"
-                className="w-32 h-32 rounded-full bg-charcoal-900 hover:bg-charcoal-800 active:scale-[0.97] disabled:opacity-35 text-paper-canvas shadow-macos-knob flex flex-col items-center justify-center gap-1 transition-[background-color,transform,opacity] duration-150 shrink-0"
-              >
-                {isExecuting ? (
-                  <RefreshCw size={22} strokeWidth={1.8} className="animate-spin" />
-                ) : (
-                  <Play size={22} strokeWidth={1.8} className="ml-0.5" />
-                )}
-                <span className="text-[14.5px] font-medium tracking-tight">
-                  {isExecuting ? "running" : "execute"}
-                </span>
-              </button>
-            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+              <div className="rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ShieldCheck size={15} strokeWidth={1.6} className="text-tone-sage shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-charcoal-900 truncate">
+                      Offline sideload & permission scan
+                    </div>
+                    <div className="text-[11px] text-charcoal-500 tabular-nums">
+                      {securityOverview?.sideloadedCount ?? 0} non-store installs detected
+                    </div>
+                  </div>
+                </div>
 
-            <div className="font-display font-light text-[13px] text-charcoal-500 tabular-nums">
-              {selectedStorageBytes > 0
-                ? formatBytes(selectedStorageBytes)
-                : "ready"}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIncludeSecurityAudit((v) => !v);
+                    setActiveProfile("custom");
+                  }}
+                  className={`h-7 px-2.5 rounded-lg border text-[11.5px] font-medium shrink-0 transition-colors duration-150 ${
+                    includeSecurityAudit
+                      ? "bg-charcoal-900 border-charcoal-900 text-paper-canvas"
+                      : "bg-paper-card hover:bg-paper-subtle border-paper-line text-charcoal-900"
+                  }`}
+                >
+                  {includeSecurityAudit ? "Enabled" : "Enable"}
+                </button>
+              </div>
+
+              {securityOverview && securityOverview.findings.length > 0 ? (
+                securityOverview.findings.slice(0, 2).map((f) => (
+                  <div
+                    key={f.packageName}
+                    className="rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-charcoal-900 truncate">
+                        {f.packageName}
+                      </div>
+                      <div className="text-[11px] text-charcoal-500 truncate">
+                        {f.riskNote}
+                      </div>
+                    </div>
+
+                    <span className="h-6 px-2 rounded-lg bg-paper-subtle border border-paper-line text-[11px] font-medium text-charcoal-700 inline-flex items-center shrink-0">
+                      Sideloaded
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div className="rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-charcoal-900">
+                      Installer verification
+                    </div>
+                    <div className="text-[11px] text-charcoal-500">
+                      All user apps verified from official store
+                    </div>
+                  </div>
+                  <span className="h-6 px-2 rounded-lg bg-tone-sageBg text-tone-sage text-[11px] font-medium inline-flex items-center shrink-0">
+                    Verified
+                  </span>
+                </div>
+              )}
             </div>
           </section>
         </div>
       </main>
 
-      {/* Off-Screen Sweeping Bigger Storage Card (Click Outside Collapses Smoothly) */}
+      {/* Off-Screen Sweeping Bigger Storage & Device Gallery Card */}
       <StorageExpandedModal
         open={isStorageExpanded}
+        initialTab={storageInitialTab}
+        serial={telemetry.serial}
         onClose={() => setIsStorageExpanded(false)}
         items={storageItems}
         checkedIds={checkedStorageIds}
@@ -718,18 +818,41 @@ export function DashboardView() {
           setCheckedStorageIds(new Set());
           setActiveProfile("custom");
         }}
-        onRescan={rescanStorageOnly}
+        galleryItems={galleryItems}
+        checkedGalleryPaths={checkedGalleryPaths}
+        onToggleGalleryPath={(path) => {
+          setCheckedGalleryPaths((prev) => {
+            const next = new Set(prev);
+            if (next.has(path)) next.delete(path);
+            else next.add(path);
+            return next;
+          });
+          setActiveProfile("custom");
+        }}
+        onSelectVisibleGallery={(paths) => {
+          setCheckedGalleryPaths((prev) => {
+            const next = new Set(prev);
+            paths.forEach((p) => next.add(p));
+            return next;
+          });
+          setActiveProfile("custom");
+        }}
+        onClearGallery={() => {
+          setCheckedGalleryPaths(new Set());
+          setActiveProfile("custom");
+        }}
+        onRescan={rescanStorageAndGallery}
         isScanning={isScanningStorage}
       />
 
-      {/* Minimal Frosted Execution Summary Sheet */}
+      {/* Opaque Execution Summary Sheet */}
       {executionReport && (
         <div
-          className="fixed inset-0 z-50 bg-charcoal-900/18 backdrop-blur-[3px] flex items-center justify-center p-6"
+          className="fixed inset-0 z-50 bg-charcoal-900/20 backdrop-blur-[2px] flex items-center justify-center p-6"
           onClick={() => setExecutionReport(null)}
         >
           <div
-            className="w-full max-w-[460px] max-h-[78vh] overflow-y-auto rounded-[26px] bg-paper-card/95 backdrop-blur-2xl border border-paper-lineStrong/90 shadow-macos-sheet p-6 space-y-4"
+            className="w-full max-w-[460px] max-h-[78vh] overflow-y-auto rounded-[26px] bg-paper-card border border-paper-lineStrong shadow-macos-sheet p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4">
@@ -749,7 +872,7 @@ export function DashboardView() {
               </button>
             </div>
 
-            <div className="rounded-2xl bg-paper-canvas/85 border border-paper-line divide-y divide-paper-line max-h-[46vh] overflow-y-auto">
+            <div className="rounded-2xl bg-paper-canvas border border-paper-line divide-y divide-paper-line max-h-[46vh] overflow-y-auto">
               {executionReport.steps.map((step, idx) => (
                 <div
                   key={`${step.label}-${idx}`}

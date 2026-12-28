@@ -25,7 +25,7 @@
 - **6-Card Desktop Dashboard:**
   1. **Phone Overview:** Semi-3D device preview, connection type, OEM skin detection (**HyperOS / MIUI**, **One UI**, **ColorOS / OxygenOS / Realme UI**, **Funtouch / OriginOS**, **Pixel / AOSP**), storage usage, free RAM, and battery level.
   2. **Bloatware & Ads:** Starter OEM ad/telemetry removal presets (`pm uninstall -k --user 0`) + system-wide **Private DNS** (`dns.adguard-dns.com`) toggle.
-  3. **Storage & Cleaner:** Expandable slide-in checklist separating safe caches (`pm trim-caches`, `.thumbnails`, debug logs, leftover `.apk` installers) from large downloads and media.
+  3. **Storage, Cleaner & Device Gallery:** Clickable card that slides open a full verification checklist separating safe caches (`pm trim-caches`, `.thumbnails`, debug logs, leftover `.apk` installers) from large files, plus a **Gallery** tab with on-demand photo/video thumbnail previews, lightbox zoom, and selection for deletion.
   4. **Cleanup Profiles:** Quick presets (`balanced`, `ad-free`, `low-RAM`) plus `.json` profile export and import.
   5. **Security Auditor:** Offline user-app scan highlighting non-store sideloaded packages.
   6. **One-Click Batch Execution:** Runs all checked tasks across the dashboard in a single pass with bootloop and path-safety guardrails.

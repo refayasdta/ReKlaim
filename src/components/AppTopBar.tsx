@@ -7,9 +7,8 @@ interface AppTopBarProps {
 }
 
 /**
- * Shared fixed-geometry top bar (height 72px, px-8, relative z-30) used across
- * ConnectHomeScreen, DashboardView, and AboutPage so the top-left ReKlaim logo
- * never shifts position and always receives pointer events cleanly.
+ * Shared fixed-geometry top bar (height 72px, px-8, relative z-30) across all pages
+ * so the top-left ReKlaim logo never shifts position by even 1px.
  */
 export function AppTopBar({ onLogoClick, rightSlot }: AppTopBarProps) {
   return (
@@ -22,8 +21,8 @@ export function AppTopBar({ onLogoClick, rightSlot }: AppTopBarProps) {
       >
         <ReklaimLogo
           className="w-24 h-auto block"
-          fillColor="#FBFCFE"
           inkColor="#1D1D1F"
+          fillColor="#FBFCFE"
         />
       </button>
 

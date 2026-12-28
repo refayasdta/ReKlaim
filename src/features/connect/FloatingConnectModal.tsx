@@ -89,9 +89,9 @@ export function FloatingConnectModal() {
       className="fixed inset-0 z-50 bg-charcoal-900/18 backdrop-blur-[3px] flex items-center justify-center p-6"
       onClick={() => setIsConnectModalOpen(false)}
     >
-      {/* macOS Frosted Vibrancy Floating Sheet */}
+      {/* Solid Opaque macOS Floating Sheet */}
       <div
-        className="w-full max-w-[440px] rounded-[26px] bg-paper-card/95 backdrop-blur-2xl border border-paper-lineStrong/90 shadow-macos-sheet p-6 space-y-4"
+        className="w-full max-w-[440px] rounded-[26px] bg-paper-card border border-paper-lineStrong shadow-macos-sheet p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

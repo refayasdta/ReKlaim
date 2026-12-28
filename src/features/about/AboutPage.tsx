@@ -23,7 +23,6 @@ export function AboutPage() {
 
   return (
     <div className="h-screen w-screen bg-paper-canvas text-charcoal-900 flex flex-col overflow-hidden select-none">
-      {/* Shared Fixed-Position Top Bar (Zero Logo Shift & Clickable Back Button) */}
       <AppTopBar
         onLogoClick={closeAboutPage}
         rightSlot={

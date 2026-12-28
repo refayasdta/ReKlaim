@@ -10,6 +10,9 @@ use crate::adb::actions::{
     presets_for_catalog, scan_real_security_overview, scan_real_storage_checklist, BloatPresetItem,
     ExecutePlanReport, ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
 };
+use crate::adb::gallery::{
+    fetch_real_gallery_thumbnail, mock_device_gallery, scan_real_device_gallery, GalleryMediaItem,
+};
 use crate::adb::connection::{
     connect_wireless_device, disconnect_wireless_device, pair_wireless_device, ConnectedDeviceItem,
     MdnsServiceItem, WirelessActionResult,
@@ -356,6 +359,55 @@ async fn execute_dashboard_plan(
 }
 
 #[tauri::command]
+async fn scan_device_gallery(
+    serial: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<GalleryMediaItem>, String> {
+    let mock_enabled = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?
+        .enabled;
+
+    if is_mock_serial(&serial, mock_enabled) {
+        return Ok(mock_device_gallery());
+    }
+
+    let runner = get_ready_runner(&app)?;
+    scan_real_device_gallery(&runner, &serial).await
+}
+
+#[tauri::command]
+async fn get_gallery_thumbnail(
+    serial: String,
+    path: String,
+    media_kind: String,
+    high_res: Option<bool>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let mock_enabled = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?
+        .enabled;
+
+    if is_mock_serial(&serial, mock_enabled) {
+        let found = mock_device_gallery()
+            .into_iter()
+            .find(|g| g.path == path)
+            .and_then(|g| g.preview_data_url);
+        return Ok(found);
+    }
+
+    let runner = get_ready_runner(&app)?;
+    let dir = resolve_app_data_dir(&app)?;
+    let max_dim = if high_res.unwrap_or(false) { 960 } else { 340 };
+    fetch_real_gallery_thumbnail(&runner, &dir, &serial, &path, &media_kind, max_dim).await
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if !trimmed.starts_with("https://") {
@@ -411,6 +463,8 @@ pub fn run() {
             scan_storage_checklist,
             scan_security_overview,
             execute_dashboard_plan,
+            scan_device_gallery,
+            get_gallery_thumbnail,
             open_external_url,
         ])
         .run(tauri::generate_context!())

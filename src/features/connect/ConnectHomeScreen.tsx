@@ -6,11 +6,9 @@ export function ConnectHomeScreen() {
   const { openAboutPage, setIsConnectModalOpen } = useAppStore();
 
   return (
-    <div className="h-screen w-screen bg-paper-canvas text-charcoal-900 flex flex-col select-none overflow-hidden">
-      {/* Shared Fixed-Position Top Bar (Zero Logo Shift Across Pages) */}
+    <div className="h-screen w-screen bg-transparent text-charcoal-900 flex flex-col select-none overflow-hidden">
       <AppTopBar onLogoClick={openAboutPage} />
 
-      {/* Centered "+ connect a device" Action (pb-[72px] centers optically without covering header) */}
       <main className="flex-1 flex items-center justify-center px-6 pb-[72px]">
         <button
           type="button"

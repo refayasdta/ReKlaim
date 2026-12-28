@@ -83,6 +83,33 @@ impl AdbRunner {
         self.run(&full_args, timeout).await
     }
 
+    pub async fn run_raw_for_device(
+        &self,
+        serial: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<Vec<u8>, String> {
+        if serial.trim().is_empty() {
+            return Err("Device serial cannot be empty".to_string());
+        }
+        let mut cmd = Command::new(&self.adb_path);
+        cmd.arg("-s").arg(serial).args(args);
+        cmd.kill_on_drop(true);
+
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+
+        let output = tokio::time::timeout(timeout, cmd.output())
+            .await
+            .map_err(|_| format!("ADB binary stream timed out after {}s", timeout.as_secs()))?
+            .map_err(|e| format!("Failed to execute ADB binary stream: {e}"))?;
+
+        if !output.status.success() && output.stdout.is_empty() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+        Ok(output.stdout)
+    }
+
     pub async fn version(&self) -> Result<String, String> {
         let out = self.run(&["version"], Duration::from_secs(6)).await?;
         if out.exit_code != 0 {

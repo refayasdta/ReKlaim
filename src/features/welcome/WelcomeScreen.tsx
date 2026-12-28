@@ -5,9 +5,9 @@ export function WelcomeScreen() {
   const { completeWelcome } = useAppStore();
 
   return (
-    <div className="h-screen w-screen bg-paper-canvas flex flex-col items-center justify-center px-6 select-none">
+    <div className="h-screen w-screen bg-transparent flex flex-col items-center justify-center px-6 select-none">
       <div className="flex flex-col items-center gap-16 -mt-6">
-        <ReklaimLogo className="w-40 h-auto" fillColor="#FBFCFE" inkColor="#1D1D1F" />
+        <ReklaimLogo className="w-40 h-auto" inkColor="#1D1D1F" fillColor="#FBFCFE" />
 
         <button
           type="button"

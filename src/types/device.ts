@@ -114,6 +114,16 @@ export interface StorageChecklistItem {
   actionKind: "trim_caches" | "delete_path" | string;
 }
 
+export interface GalleryMediaItem {
+  id: string;
+  fileName: string;
+  path: string;
+  mediaKind: "image" | "video" | string;
+  sizeBytes: number;
+  modifiedEpoch: number;
+  previewDataUrl: string | null;
+}
+
 export interface SecurityFinding {
   packageName: string;
   installer: string;

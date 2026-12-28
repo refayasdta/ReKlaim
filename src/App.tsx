@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { GrainBackground } from "./components/GrainBackground";
 import { PageTransitionOverlay } from "./components/PageTransitionOverlay";
 import { AboutPage } from "./features/about/AboutPage";
 import { ConnectHomeScreen } from "./features/connect/ConnectHomeScreen";
@@ -22,7 +23,6 @@ function ReklaimRouter() {
   const { hasCompletedWelcome, isAboutOpen, telemetry, pageTransition } =
     useAppStore();
 
-  // Pre-decode 3D logo & phone textures once on launch so transitions run at locked frame rate
   useEffect(() => {
     PRELOAD_ASSETS.forEach((src) => {
       const img = new Image();
@@ -30,6 +30,8 @@ function ReklaimRouter() {
       img.decode?.().catch(() => {});
     });
   }, []);
+
+  const showShaderBackground = !(!hasCompletedWelcome ? false : isAboutOpen);
 
   let page = <ConnectHomeScreen />;
   if (!hasCompletedWelcome) {
@@ -41,10 +43,12 @@ function ReklaimRouter() {
   }
 
   return (
-    <>
-      {page}
+    <div className="relative h-screen w-screen overflow-hidden">
+      {/* Paper Design GrainGradient background everywhere EXCEPT About Me page */}
+      <GrainBackground active={showShaderBackground} />
+      <div className="relative z-10 h-full w-full">{page}</div>
       <PageTransitionOverlay state={pageTransition} />
-    </>
+    </div>
   );
 }
 

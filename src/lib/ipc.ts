@@ -7,6 +7,7 @@ import type {
   DeviceTelemetry,
   ExecutePlanReport,
   ExecutePlanRequest,
+  GalleryMediaItem,
   MdnsServiceItem,
   ProvisionProgressEvent,
   SecurityOverview,
@@ -419,5 +420,48 @@ export const ipc = {
       return;
     }
     return invoke<void>("open_external_url", { url });
+  },
+
+  async scanDeviceGallery(serial: string): Promise<GalleryMediaItem[]> {
+    if (!isTauriRuntime()) {
+      return [
+        {
+          id: "gal-1",
+          fileName: "IMG_20261227_Sunset_Coast.jpg",
+          path: "/storage/emulated/0/DCIM/Camera/IMG_20261227_Sunset_Coast.jpg",
+          mediaKind: "image",
+          sizeBytes: 6840000,
+          modifiedEpoch: 1798368000,
+          previewDataUrl: null,
+        },
+        {
+          id: "gal-2",
+          fileName: "VID_20261225_Stage_4K60.mp4",
+          path: "/storage/emulated/0/DCIM/Camera/VID_20261225_Stage_4K60.mp4",
+          mediaKind: "video",
+          sizeBytes: 412 * MB,
+          modifiedEpoch: 1798200000,
+          previewDataUrl: null,
+        },
+      ];
+    }
+    return invoke<GalleryMediaItem[]>("scan_device_gallery", { serial });
+  },
+
+  async getGalleryThumbnail(
+    serial: string,
+    path: string,
+    mediaKind: string,
+    highRes = false
+  ): Promise<string | null> {
+    if (!isTauriRuntime()) {
+      return null;
+    }
+    return invoke<string | null>("get_gallery_thumbnail", {
+      serial,
+      path,
+      mediaKind,
+      highRes,
+    });
   },
 };
