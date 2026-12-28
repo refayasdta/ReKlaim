@@ -1,0 +1,418 @@
+pub mod adb;
+pub mod providers;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::adb::actions::{
+    execute_plan_on_android, execute_plan_on_mock, mock_security_overview, mock_storage_checklist,
+    presets_for_catalog, scan_real_security_overview, scan_real_storage_checklist, BloatPresetItem,
+    ExecutePlanReport, ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
+};
+use crate::adb::connection::{
+    connect_wireless_device, disconnect_wireless_device, pair_wireless_device, ConnectedDeviceItem,
+    MdnsServiceItem, WirelessActionResult,
+};
+use crate::adb::provision::{
+    check_adb_status, download_and_provision_adb, provisioned_adb_path, AdbProvisionStatus,
+    PROVISION_PROGRESS_EVENT,
+};
+use crate::adb::runner::AdbRunner;
+use crate::adb::telemetry::DeviceTelemetry;
+use crate::providers::android::AndroidAdbProvider;
+use crate::providers::mock::{MockDeviceProvider, MockRuntimeState};
+use crate::providers::DeviceProvider;
+
+pub struct AppState {
+    pub provision_lock: tokio::sync::Mutex<()>,
+    pub mock: Mutex<MockRuntimeState>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            provision_lock: tokio::sync::Mutex::new(()),
+            mock: Mutex::new(MockRuntimeState::default()),
+        }
+    }
+}
+
+fn resolve_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map_err(|e| format!("Could not resolve local app data folder: {e}"))
+}
+
+fn get_ready_runner(app: &AppHandle) -> Result<AdbRunner, String> {
+    let dir = resolve_app_data_dir(app)?;
+    let adb_path = provisioned_adb_path(&dir);
+    if !adb_path.is_file() {
+        return Err(
+            "Official ADB runtime is not installed yet. Click 'install official adb' inside the connect card first."
+                .to_string(),
+        );
+    }
+    Ok(AdbRunner::new(adb_path))
+}
+
+fn is_mock_serial(serial: &str, mock_enabled: bool) -> bool {
+    mock_enabled && (serial.starts_with("mock-") || serial == "192.168.1.48:41553")
+}
+
+#[tauri::command]
+async fn get_adb_status(app: AppHandle) -> Result<AdbProvisionStatus, String> {
+    let dir = resolve_app_data_dir(&app)?;
+    Ok(check_adb_status(&dir).await)
+}
+
+#[tauri::command]
+async fn provision_adb(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AdbProvisionStatus, String> {
+    let _guard = state.provision_lock.lock().await;
+    let dir = resolve_app_data_dir(&app)?;
+    let app_handle = app.clone();
+    download_and_provision_adb(&dir, move |evt| {
+        let _ = app_handle.emit(PROVISION_PROGRESS_EVENT, evt);
+    })
+    .await
+}
+
+#[tauri::command]
+fn get_mock_mode(state: State<'_, AppState>) -> Result<bool, String> {
+    let guard = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?;
+    Ok(guard.enabled)
+}
+
+#[tauri::command]
+fn set_mock_mode(enabled: bool, state: State<'_, AppState>) -> Result<bool, String> {
+    let mut guard = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?;
+    guard.enabled = enabled;
+    if !enabled {
+        guard.redmi_authorized = false;
+        guard.wireless_paired = false;
+        guard.wireless_connected = false;
+    }
+    Ok(guard.enabled)
+}
+
+#[tauri::command]
+fn authorize_mock_device(serial: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?;
+    if serial == "mock-redmi-note12" {
+        guard.redmi_authorized = true;
+        Ok(())
+    } else {
+        Err(format!(
+            "Mock device '{serial}' does not require authorization simulation"
+        ))
+    }
+}
+
+#[tauri::command]
+async fn list_devices(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<ConnectedDeviceItem>, String> {
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    let mut all_devices = Vec::new();
+
+    if let Ok(runner) = get_ready_runner(&app) {
+        let android = AndroidAdbProvider::new(runner);
+        if let Ok(real_devices) = android.list_devices().await {
+            all_devices.extend(real_devices);
+        }
+    }
+
+    if mock_snapshot.enabled {
+        let mock_provider = MockDeviceProvider::new(mock_snapshot);
+        let mock_devices = mock_provider.list_devices().await?;
+        all_devices.extend(mock_devices);
+    }
+
+    Ok(all_devices)
+}
+
+#[tauri::command]
+async fn discover_wireless_services(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<MdnsServiceItem>, String> {
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    let mut services = Vec::new();
+    if let Ok(runner) = get_ready_runner(&app) {
+        let android = AndroidAdbProvider::new(runner);
+        if let Ok(real_services) = android.discover_mdns().await {
+            services.extend(real_services);
+        }
+    }
+
+    if mock_snapshot.enabled {
+        let mock_provider = MockDeviceProvider::new(mock_snapshot);
+        if let Ok(mock_services) = mock_provider.discover_mdns().await {
+            services.extend(mock_services);
+        }
+    }
+
+    Ok(services)
+}
+
+#[tauri::command]
+async fn pair_wireless(
+    address: String,
+    pairing_code: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<WirelessActionResult, String> {
+    {
+        let mut guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        if guard.enabled && address.trim() == "192.168.1.48:37829" {
+            let clean_code = pairing_code.trim();
+            if clean_code.len() == 6 && clean_code.chars().all(|c| c.is_ascii_digit()) {
+                guard.wireless_paired = true;
+                return Ok(WirelessActionResult {
+                    success: true,
+                    address: "192.168.1.48:37829".to_string(),
+                    message: "Successfully paired to 192.168.1.48:37829 (Simulated Realme 12 Pro+)"
+                        .to_string(),
+                });
+            } else {
+                return Err(
+                    "Enter any 6-digit code to pair the simulated wireless phone".to_string(),
+                );
+            }
+        }
+    }
+
+    let runner = get_ready_runner(&app)?;
+    pair_wireless_device(&runner, &address, &pairing_code).await
+}
+
+#[tauri::command]
+async fn connect_wireless(
+    address: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<WirelessActionResult, String> {
+    {
+        let mut guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        if guard.enabled && address.trim() == "192.168.1.48:41553" {
+            guard.wireless_connected = true;
+            return Ok(WirelessActionResult {
+                success: true,
+                address: "192.168.1.48:41553".to_string(),
+                message: "connected to 192.168.1.48:41553 (Simulated Realme 12 Pro+)".to_string(),
+            });
+        }
+    }
+
+    let runner = get_ready_runner(&app)?;
+    connect_wireless_device(&runner, &address).await
+}
+
+#[tauri::command]
+async fn disconnect_wireless(
+    address: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<WirelessActionResult, String> {
+    {
+        let mut guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        if guard.enabled && address.trim() == "192.168.1.48:41553" {
+            guard.wireless_connected = false;
+            return Ok(WirelessActionResult {
+                success: true,
+                address: "192.168.1.48:41553".to_string(),
+                message: "disconnected 192.168.1.48:41553".to_string(),
+            });
+        }
+    }
+
+    let runner = get_ready_runner(&app)?;
+    disconnect_wireless_device(&runner, &address).await
+}
+
+#[tauri::command]
+async fn get_device_telemetry(
+    serial: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DeviceTelemetry, String> {
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    if is_mock_serial(&serial, mock_snapshot.enabled) {
+        let mock_provider = MockDeviceProvider::new(mock_snapshot);
+        return mock_provider.get_telemetry(&serial).await;
+    }
+
+    let runner = get_ready_runner(&app)?;
+    let android = AndroidAdbProvider::new(runner);
+    android.get_telemetry(&serial).await
+}
+
+#[tauri::command]
+fn get_oem_bloat_presets(catalog_key: String) -> Vec<BloatPresetItem> {
+    presets_for_catalog(&catalog_key)
+}
+
+#[tauri::command]
+async fn scan_storage_checklist(
+    serial: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<StorageChecklistItem>, String> {
+    let mock_enabled = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?
+        .enabled;
+
+    if is_mock_serial(&serial, mock_enabled) {
+        return Ok(mock_storage_checklist());
+    }
+
+    let runner = get_ready_runner(&app)?;
+    scan_real_storage_checklist(&runner, &serial).await
+}
+
+#[tauri::command]
+async fn scan_security_overview(
+    serial: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<SecurityOverview, String> {
+    let mock_enabled = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?
+        .enabled;
+
+    if is_mock_serial(&serial, mock_enabled) {
+        return Ok(mock_security_overview());
+    }
+
+    let runner = get_ready_runner(&app)?;
+    scan_real_security_overview(&runner, &serial).await
+}
+
+#[tauri::command]
+async fn execute_dashboard_plan(
+    request: ExecutePlanRequest,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ExecutePlanReport, String> {
+    let mock_enabled = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?
+        .enabled;
+
+    if is_mock_serial(&request.serial, mock_enabled) {
+        return Ok(execute_plan_on_mock(&request).await);
+    }
+
+    let runner = get_ready_runner(&app)?;
+    execute_plan_on_android(&runner, &request).await
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("Only HTTPS external links are permitted".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", trimmed])
+            .creation_flags(0x08000000)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+    }
+
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            get_adb_status,
+            provision_adb,
+            get_mock_mode,
+            set_mock_mode,
+            authorize_mock_device,
+            list_devices,
+            discover_wireless_services,
+            pair_wireless,
+            connect_wireless,
+            disconnect_wireless,
+            get_device_telemetry,
+            get_oem_bloat_presets,
+            scan_storage_checklist,
+            scan_security_overview,
+            execute_dashboard_plan,
+            open_external_url,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running ReKlaim Tauri application");
+}
