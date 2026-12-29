@@ -19,8 +19,9 @@ use crate::adb::bloatware::{
     scan_real_device_bloatware, BloatwareScanResult, RestorePackagesReport, RestorePackagesRequest,
 };
 use crate::adb::gallery::{
-    fetch_real_gallery_thumbnail, mock_device_gallery_with_state, mock_gallery_thumbnail_for_path,
-    scan_real_device_gallery, GalleryMediaItem,
+    fetch_real_gallery_thumbnail, fetch_real_gallery_thumbnails_batch,
+    mock_device_gallery_with_state, mock_gallery_thumbnail_for_path, scan_real_device_gallery,
+    BatchThumbnailRequestItem, BatchThumbnailResponseItem, GalleryMediaItem,
 };
 use crate::adb::profiles::{
     append_action_history, clear_action_history, compute_profile_diff, delete_saved_profile,
@@ -738,6 +739,7 @@ async fn get_gallery_thumbnail(
     serial: String,
     path: String,
     media_kind: String,
+    media_id: Option<u64>,
     high_res: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -749,14 +751,54 @@ async fn get_gallery_thumbnail(
         .enabled;
 
     if is_mock_serial(&serial, mock_enabled) {
-        tokio::time::sleep(std::time::Duration::from_millis(28)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(18)).await;
         return Ok(mock_gallery_thumbnail_for_path(&path));
     }
 
     let runner = get_ready_runner(&app)?;
     let dir = resolve_app_data_dir(&app)?;
     let max_dim = if high_res.unwrap_or(false) { 960 } else { 340 };
-    fetch_real_gallery_thumbnail(&runner, &dir, &serial, &path, &media_kind, max_dim).await
+    fetch_real_gallery_thumbnail(
+        &runner,
+        &dir,
+        &serial,
+        &path,
+        &media_kind,
+        media_id,
+        max_dim,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_gallery_thumbnails_batch(
+    serial: String,
+    items: Vec<BatchThumbnailRequestItem>,
+    high_res: Option<bool>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<BatchThumbnailResponseItem>, String> {
+    let mock_enabled = state
+        .mock
+        .lock()
+        .map_err(|_| "Mock state lock poisoned".to_string())?
+        .enabled;
+
+    if is_mock_serial(&serial, mock_enabled) {
+        tokio::time::sleep(std::time::Duration::from_millis(24)).await;
+        return Ok(items
+            .into_iter()
+            .map(|it| BatchThumbnailResponseItem {
+                data_url: mock_gallery_thumbnail_for_path(&it.path),
+                path: it.path,
+            })
+            .collect());
+    }
+
+    let runner = get_ready_runner(&app)?;
+    let dir = resolve_app_data_dir(&app)?;
+    let max_dim = if high_res.unwrap_or(false) { 960 } else { 340 };
+    fetch_real_gallery_thumbnails_batch(&runner, &dir, &serial, &items, max_dim).await
 }
 
 #[tauri::command]
@@ -828,6 +870,7 @@ pub fn run() {
             clear_action_history_cmd,
             scan_device_gallery,
             get_gallery_thumbnail,
+            get_gallery_thumbnails_batch,
             open_external_url,
         ])
         .run(tauri::generate_context!())

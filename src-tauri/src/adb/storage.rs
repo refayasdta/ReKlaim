@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -132,16 +133,22 @@ pub fn detect_duplicate_candidates(files: &[RawScannedFile]) -> Vec<StorageCheck
         });
 
         let original = group[0];
-        for (copy_idx, dup) in group.iter().skip(1).enumerate() {
+        for dup in group.iter().skip(1) {
             if dup.path == original.path {
                 continue;
             }
+            let path_hash = hex::encode(Sha256::digest(dup.path.as_bytes()));
+            let match_label = if dup.file_name == original.file_name {
+                original
+                    .path
+                    .trim_start_matches("/storage/emulated/0/")
+                    .to_string()
+            } else {
+                original.file_name.clone()
+            };
             out.push(StorageChecklistItem {
-                id: format!("dup-{}-{copy_idx}", hex::encode(&dup.path.as_bytes()[..dup.path.len().min(18)])),
-                title: format!(
-                    "Duplicate copy: {} (matches {})",
-                    dup.file_name, original.file_name
-                ),
+                id: format!("dup-{}", &path_hash[..16]),
+                title: format!("Duplicate copy: {} (matches {})", dup.file_name, match_label),
                 path: dup.path.clone(),
                 category: "duplicate".to_string(),
                 size_bytes: dup.size_bytes,
@@ -699,13 +706,13 @@ where
                 "4",
                 "-not",
                 "-path",
-                "*/.*",
+                "'*/.*'",
                 "-type",
                 "f",
                 "-exec",
                 "stat",
                 "-c",
-                "%s|%Y|%n",
+                "'%s|%Y|%n'",
                 "{}",
                 "+",
             ],
@@ -822,7 +829,7 @@ where
                 "3",
                 "-not",
                 "-path",
-                "*/.*",
+                "'*/.*'",
                 "-type",
                 "d",
                 "-empty",
@@ -897,14 +904,17 @@ mod tests {
         let raw = "\
 403701760|1798000000|/storage/emulated/0/Download/Updater.apk
 403701760|1798050000|/storage/emulated/0/Download/Updater (1).apk
+1048576|1798000000|/storage/emulated/0/Documents/Homework.pdf
+1048576|1798060000|/storage/emulated/0/Download/Homework.pdf
 4096|1798000000|/storage/emulated/0/Download/tiny.txt
 4096|1798000100|/storage/emulated/0/Download/tiny (1).txt
 ";
         let parsed = parse_stat_file_lines(raw);
-        assert_eq!(parsed.len(), 4);
+        assert_eq!(parsed.len(), 6);
 
         let dups = detect_duplicate_candidates(&parsed);
-        assert_eq!(dups.len(), 1);
+        assert_eq!(dups.len(), 2);
+        assert_ne!(dups[0].id, dups[1].id);
         assert_eq!(dups[0].path, "/storage/emulated/0/Download/Updater (1).apk");
         assert_eq!(dups[0].category, "duplicate");
         assert!(!dups[0].safe_by_default);

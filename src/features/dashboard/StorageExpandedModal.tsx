@@ -149,7 +149,7 @@ function GalleryThumbnailCard({
       },
       {
         root: scrollRoot,
-        rootMargin: "160px 0px",
+        rootMargin: "380px 0px",
         threshold: 0.01,
       }
     );
@@ -158,7 +158,7 @@ function GalleryThumbnailCard({
     return () => observer.disconnect();
   }, [loaded, scrollRoot]);
 
-  // Enqueue into the 3-concurrent ADB thumbnail queue only while intersecting; cancel if scrolled past
+  // Enqueue into the micro-batched ADB thumbnail queue while intersecting; cancel if scrolled past
   useEffect(() => {
     if (loaded || !isInView) return;
 
@@ -176,9 +176,10 @@ function GalleryThumbnailCard({
             setThumbSrc(res);
             setLoaded(true);
           }
-        }
+        },
+        item.mediaId
       );
-    }, 35);
+    }, 12);
 
     return () => {
       unmounted = true;
@@ -187,7 +188,7 @@ function GalleryThumbnailCard({
         cancelQueued();
       }
     };
-  }, [isInView, loaded, serial, item.path, item.mediaKind]);
+  }, [isInView, loaded, serial, item.path, item.mediaKind, item.mediaId]);
 
   const isVideo = item.mediaKind === "video";
 
@@ -441,14 +442,24 @@ export function StorageExpandedModal({
     initialSrc: string | null
   ) {
     setInspectedItem({ item, src: initialSrc });
-    if (item.mediaKind === "image" && !item.previewDataUrl) {
-      requestGalleryThumbnail(serial, item.path, item.mediaKind, true, (hi) => {
-        if (hi) {
-          setInspectedItem((prev) =>
-            prev && prev.item.id === item.id ? { item, src: hi } : prev
-          );
-        }
-      });
+    if (!item.previewDataUrl) {
+      const wantHighRes = item.mediaKind === "image";
+      if (wantHighRes || !initialSrc) {
+        requestGalleryThumbnail(
+          serial,
+          item.path,
+          item.mediaKind,
+          wantHighRes,
+          (hi) => {
+            if (hi) {
+              setInspectedItem((prev) =>
+                prev && prev.item.id === item.id ? { item, src: hi } : prev
+              );
+            }
+          },
+          item.mediaId
+        );
+      }
     }
   }
 
@@ -658,7 +669,7 @@ export function StorageExpandedModal({
           {tab === "gallery" ? (
             sortedGallery.length === 0 ? (
               <div className="h-full flex items-center justify-center text-[13px] text-charcoal-400">
-                No photos or videos found in DCIM, Pictures, or Movies
+                No photos or videos found on this device
               </div>
             ) : (
               <div className="space-y-3 pb-1">

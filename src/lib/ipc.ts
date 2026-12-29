@@ -4,6 +4,8 @@ import type {
   ActionHistoryEntry,
   AdbProvisionStatus,
   ApkHashResult,
+  BatchThumbnailRequestItem,
+  BatchThumbnailResponseItem,
   BloatPresetItem,
   BloatwareScanResult,
   ConnectedDeviceItem,
@@ -849,7 +851,8 @@ export const ipc = {
     serial: string,
     path: string,
     mediaKind: string,
-    highRes = false
+    highRes = false,
+    mediaId?: number | null
   ): Promise<string | null> {
     if (!isTauriRuntime()) {
       return null;
@@ -858,8 +861,27 @@ export const ipc = {
       serial,
       path,
       mediaKind,
+      mediaId: mediaId ?? null,
       highRes,
     });
+  },
+
+  async getGalleryThumbnailsBatch(
+    serial: string,
+    items: BatchThumbnailRequestItem[],
+    highRes = false
+  ): Promise<BatchThumbnailResponseItem[]> {
+    if (!isTauriRuntime()) {
+      return items.map((it) => ({ path: it.path, dataUrl: null }));
+    }
+    return invoke<BatchThumbnailResponseItem[]>(
+      "get_gallery_thumbnails_batch",
+      {
+        serial,
+        items,
+        highRes,
+      }
+    );
   },
 
   async listSavedProfiles(): Promise<SavedCleanupProfile[]> {

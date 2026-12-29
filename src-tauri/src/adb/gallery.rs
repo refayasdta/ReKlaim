@@ -23,7 +23,25 @@ pub struct GalleryMediaItem {
     pub media_kind: String, // "image" | "video"
     pub size_bytes: u64,
     pub modified_epoch: u64,
+    #[serde(default)]
+    pub media_id: Option<u64>,
     pub preview_data_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchThumbnailRequestItem {
+    pub path: String,
+    pub media_kind: String,
+    #[serde(default)]
+    pub media_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchThumbnailResponseItem {
+    pub path: String,
+    pub data_url: Option<String>,
 }
 
 fn classify_media_ext(path: &str) -> Option<&'static str> {
@@ -32,6 +50,11 @@ fn classify_media_ext(path: &str) -> Option<&'static str> {
         || lower.ends_with(".jpeg")
         || lower.ends_with(".png")
         || lower.ends_with(".webp")
+        || lower.ends_with(".heic")
+        || lower.ends_with(".heif")
+        || lower.ends_with(".gif")
+        || lower.ends_with(".avif")
+        || lower.ends_with(".dng")
     {
         Some("image")
     } else if lower.ends_with(".mp4")
@@ -39,6 +62,8 @@ fn classify_media_ext(path: &str) -> Option<&'static str> {
         || lower.ends_with(".mkv")
         || lower.ends_with(".webm")
         || lower.ends_with(".3gp")
+        || lower.ends_with(".avi")
+        || lower.ends_with(".m4v")
     {
         Some("video")
     } else {
@@ -137,7 +162,8 @@ pub fn mock_device_gallery_for_serial(
             },
             size_bytes,
             modified_epoch,
-            // Leave None on list scan so tiles lazy-load through the 3-concurrent thumbnail queue
+            media_id: None,
+            // Leave None on list scan so tiles lazy-load through the thumbnail queue
             preview_data_url: None,
         });
     }
@@ -152,78 +178,187 @@ pub fn mock_device_gallery_with_state(
     mock_device_gallery_for_serial(serial, mock_state.deleted_paths.get(serial))
 }
 
+fn parse_mediastore_query_rows(
+    output: &str,
+    media_kind: &str,
+    seen_paths: &mut HashSet<String>,
+    items: &mut Vec<GalleryMediaItem>,
+) {
+    let kind_prefix = if media_kind == "video" { "vid" } else { "img" };
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let Some(data_idx) = trimmed.find(", _data=") else {
+            continue;
+        };
+        let path = trimmed[data_idx + 8..].trim();
+        if !is_safe_sdcard_delete_path(path) {
+            continue;
+        }
+
+        let meta_part = &trimmed[..data_idx];
+        let mut media_id: Option<u64> = None;
+        let mut size_bytes: Option<u64> = None;
+        let mut modified_epoch: u64 = 0;
+
+        for field in meta_part.split(',') {
+            let token = field.trim();
+            // First column begins with `Row: <n> _id=<digits>`
+            if let Some(id_pos) = token.find("_id=") {
+                media_id = token[id_pos + 4..].trim().parse::<u64>().ok();
+            } else if let Some(sz_str) = token.strip_prefix("_size=") {
+                size_bytes = sz_str.trim().parse::<u64>().ok();
+            } else if let Some(mt_str) = token.strip_prefix("date_modified=") {
+                modified_epoch = mt_str.trim().parse::<u64>().unwrap_or(0);
+            }
+        }
+
+        let Some(sz) = size_bytes else {
+            continue;
+        };
+        if sz == 0 {
+            continue;
+        }
+        if !seen_paths.insert(path.to_string()) {
+            continue;
+        }
+
+        let file_name = path.rsplit('/').next().unwrap_or(path).to_string();
+        let id = match media_id {
+            Some(mid) => format!("ms-{kind_prefix}-{mid}"),
+            None => format!("ms-{kind_prefix}-{}", seen_paths.len()),
+        };
+
+        items.push(GalleryMediaItem {
+            id,
+            file_name,
+            path: path.to_string(),
+            media_kind: media_kind.to_string(),
+            size_bytes: sz,
+            modified_epoch,
+            media_id,
+            preview_data_url: None,
+        });
+    }
+}
+
 pub async fn scan_real_device_gallery(
     runner: &AdbRunner,
     serial: &str,
 ) -> Result<Vec<GalleryMediaItem>, String> {
-    let out = runner
-        .run_for_device(
+    // Primary scan: query Android's indexed MediaStore (same source as the phone's native Gallery app),
+    // covering DCIM, Pictures, Movies, Download, WhatsApp/Instagram under Android/media, HEIC/MOV/etc.
+    let (img_res, vid_res) = tokio::join!(
+        runner.run_for_device(
             serial,
             &[
                 "shell",
-                "find",
-                "/storage/emulated/0/DCIM",
-                "/storage/emulated/0/Pictures",
-                "/storage/emulated/0/Movies",
-                "-maxdepth",
-                "5",
-                "-not",
-                "-path",
-                "*/.*",
-                "-type",
-                "f",
-                "-exec",
-                "stat",
-                "-c",
-                "%s|%Y|%n",
-                "{}",
-                "+",
+                "content",
+                "query",
+                "--uri",
+                "content://media/external/images/media",
+                "--projection",
+                "_id:_size:date_modified:_data",
             ],
-            Duration::from_secs(25),
-        )
-        .await?;
+            Duration::from_secs(20),
+        ),
+        runner.run_for_device(
+            serial,
+            &[
+                "shell",
+                "content",
+                "query",
+                "--uri",
+                "content://media/external/video/media",
+                "--projection",
+                "_id:_size:date_modified:_data",
+            ],
+            Duration::from_secs(20),
+        ),
+    );
 
     let mut items = Vec::new();
+    let mut seen_paths = HashSet::new();
 
-    for (idx, line) in out.stdout.lines().enumerate() {
-        let trimmed = line.trim();
-        let mut parts = trimmed.splitn(3, '|');
-        let Some(size_str) = parts.next() else {
-            continue;
-        };
-        let Some(mtime_str) = parts.next() else {
-            continue;
-        };
-        let Some(path_raw) = parts.next() else {
-            continue;
-        };
+    if let Ok(img_out) = img_res {
+        parse_mediastore_query_rows(&img_out.stdout, "image", &mut seen_paths, &mut items);
+    }
+    if let Ok(vid_out) = vid_res {
+        parse_mediastore_query_rows(&vid_out.stdout, "video", &mut seen_paths, &mut items);
+    }
 
-        let path = path_raw.trim();
-        if !is_safe_sdcard_delete_path(path) {
-            continue;
+    // Fallback to filesystem `find` only if MediaStore returned nothing (e.g. stripped custom ROM)
+    if items.is_empty() {
+        let out = runner
+            .run_for_device(
+                serial,
+                &[
+                    "shell",
+                    "find",
+                    "/storage/emulated/0/DCIM",
+                    "/storage/emulated/0/Pictures",
+                    "/storage/emulated/0/Movies",
+                    "/storage/emulated/0/Download",
+                    "/storage/emulated/0/Android/media",
+                    "/storage/emulated/0/Telegram",
+                    "-maxdepth",
+                    "6",
+                    "-not",
+                    "-path",
+                    "'*/.*'",
+                    "-type",
+                    "f",
+                    "-exec",
+                    "stat",
+                    "-c",
+                    "'%s|%Y|%n'",
+                    "{}",
+                    "+",
+                ],
+                Duration::from_secs(25),
+            )
+            .await?;
+
+        for (idx, line) in out.stdout.lines().enumerate() {
+            let trimmed = line.trim();
+            let mut parts = trimmed.splitn(3, '|');
+            let Some(size_str) = parts.next() else {
+                continue;
+            };
+            let Some(mtime_str) = parts.next() else {
+                continue;
+            };
+            let Some(path_raw) = parts.next() else {
+                continue;
+            };
+
+            let path = path_raw.trim();
+            if !is_safe_sdcard_delete_path(path) {
+                continue;
+            }
+            let Some(media_kind) = classify_media_ext(path) else {
+                continue;
+            };
+
+            let Ok(size_bytes) = size_str.trim().parse::<u64>() else {
+                continue;
+            };
+            if size_bytes < 1024 || !seen_paths.insert(path.to_string()) {
+                continue;
+            }
+            let modified_epoch = mtime_str.trim().parse::<u64>().unwrap_or(0);
+            let file_name = path.rsplit('/').next().unwrap_or(path).to_string();
+
+            items.push(GalleryMediaItem {
+                id: format!("adb-gal-{idx}-{modified_epoch}"),
+                file_name,
+                path: path.to_string(),
+                media_kind: media_kind.to_string(),
+                size_bytes,
+                modified_epoch,
+                media_id: None,
+                preview_data_url: None,
+            });
         }
-        let Some(media_kind) = classify_media_ext(path) else {
-            continue;
-        };
-
-        let Ok(size_bytes) = size_str.trim().parse::<u64>() else {
-            continue;
-        };
-        if size_bytes < 4096 {
-            continue;
-        }
-        let modified_epoch = mtime_str.trim().parse::<u64>().unwrap_or(0);
-        let file_name = path.rsplit('/').next().unwrap_or(path).to_string();
-
-        items.push(GalleryMediaItem {
-            id: format!("adb-gal-{idx}-{modified_epoch}"),
-            file_name,
-            path: path.to_string(),
-            media_kind: media_kind.to_string(),
-            size_bytes,
-            modified_epoch,
-            preview_data_url: None,
-        });
     }
 
     // Default initial ordering: newest first (frontend supports instant Largest / Newest / Oldest sorting without truncation)
@@ -263,12 +398,69 @@ fn is_simple_ascii_filename(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
+async fn try_fetch_mediaprovider_thumb_bytes(
+    runner: &AdbRunner,
+    serial: &str,
+    media_kind: &str,
+    media_id: u64,
+) -> Option<Vec<u8>> {
+    let candidates = if media_kind == "video" {
+        format!(
+            "/storage/emulated/0/Movies/.thumbnails/{media_id}.jpg /storage/emulated/0/DCIM/.thumbnails/{media_id}.jpg /storage/emulated/0/Pictures/.thumbnails/{media_id}.jpg"
+        )
+    } else {
+        format!(
+            "/storage/emulated/0/Pictures/.thumbnails/{media_id}.jpg /storage/emulated/0/DCIM/.thumbnails/{media_id}.jpg"
+        )
+    };
+    let script = format!("for p in {candidates}; do if [ -s $p ]; then cat $p; break; fi; done");
+    let raw = runner
+        .run_raw_for_device(serial, &["exec-out", "sh", "-c", &script], Duration::from_secs(6))
+        .await
+        .ok()?;
+    if raw.len() >= 64 && raw.starts_with(&[0xFF, 0xD8]) {
+        Some(raw)
+    } else {
+        None
+    }
+}
+
+async fn finalize_cached_thumb_bytes(
+    raw_jpeg: Vec<u8>,
+    max_dim: u32,
+    cache_file: &Path,
+) -> Option<String> {
+    if raw_jpeg.len() < 64 || !raw_jpeg.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let final_bytes = if raw_jpeg.len() <= 180 * 1024 {
+        raw_jpeg
+    } else {
+        let dim = max_dim.clamp(160, 1080);
+        let raw_clone = raw_jpeg.clone();
+        match tokio::task::spawn_blocking(move || decode_and_resize_to_jpeg(&raw_clone, dim)).await
+        {
+            Ok(Ok(resized)) => resized,
+            _ => raw_jpeg,
+        }
+    };
+    if let Some(parent) = cache_file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(cache_file, &final_bytes);
+    Some(format!(
+        "data:image/jpeg;base64,{}",
+        BASE64.encode(&final_bytes)
+    ))
+}
+
 pub async fn fetch_real_gallery_thumbnail(
     runner: &AdbRunner,
     app_data_dir: &Path,
     serial: &str,
     path: &str,
     media_kind: &str,
+    media_id: Option<u64>,
     max_dim: u32,
 ) -> Result<Option<String>, String> {
     if !is_safe_sdcard_delete_path(path) {
@@ -286,40 +478,77 @@ pub async fn fetch_real_gallery_thumbnail(
     }
 
     if media_kind == "image" {
-        let quoted_path = posix_shell_quote(path);
-        // Stream image bytes safely (up to 18 MB cap so huge RAWs cannot exhaust memory)
+        // Fast path for grid thumbnails: use Android MediaProvider's pre-rendered EXIF-oriented .thumbnails/<id>.jpg
+        if max_dim <= 400 {
+            if let Some(mid) = media_id {
+                if let Some(raw_thumb) =
+                    try_fetch_mediaprovider_thumb_bytes(runner, serial, "image", mid).await
+                {
+                    if let Some(url) =
+                        finalize_cached_thumb_bytes(raw_thumb, max_dim, &cache_file).await
+                    {
+                        return Ok(Some(url));
+                    }
+                }
+            }
+        }
+
+        // Full-file stream for high-res Lightbox preview (or fallback if .thumbnails/<id>.jpg was missing)
         let raw = runner
             .run_raw_for_device(
                 serial,
-                &["exec-out", "head", "-c", "18874368", &quoted_path],
+                &["exec-out", "head", "-c", "18874368", path],
                 Duration::from_secs(10),
             )
             .await?;
 
-        if raw.len() < 64 {
-            return Ok(None);
+        if raw.len() >= 64 {
+            let dim = max_dim.clamp(160, 1080);
+            if let Ok(Ok(jpeg)) =
+                tokio::task::spawn_blocking(move || decode_and_resize_to_jpeg(&raw, dim)).await
+            {
+                if let Some(parent) = cache_file.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(&cache_file, &jpeg);
+
+                return Ok(Some(format!(
+                    "data:image/jpeg;base64,{}",
+                    BASE64.encode(&jpeg)
+                )));
+            }
         }
 
-        let dim = max_dim.clamp(160, 1080);
-        let jpeg = tokio::task::spawn_blocking(move || decode_and_resize_to_jpeg(&raw, dim))
-            .await
-            .map_err(|e| format!("Thumbnail worker error: {e}"))??;
-
-        if let Some(parent) = cache_file.parent() {
-            let _ = fs::create_dir_all(parent);
+        // Fallback for formats like HEIC/HEIF in high-res Lightbox: use Android's hardware-decoded .thumbnails JPEG
+        if let Some(mid) = media_id {
+            if let Some(raw_thumb) =
+                try_fetch_mediaprovider_thumb_bytes(runner, serial, "image", mid).await
+            {
+                if let Some(url) =
+                    finalize_cached_thumb_bytes(raw_thumb, max_dim, &cache_file).await
+                {
+                    return Ok(Some(url));
+                }
+            }
         }
-        let _ = fs::write(&cache_file, &jpeg);
 
-        return Ok(Some(format!(
-            "data:image/jpeg;base64,{}",
-            BASE64.encode(&jpeg)
-        )));
+        return Ok(None);
     }
 
-    // For video files: query MediaStore cached video thumbnail
+    // Video fast path (Android 10+): read /storage/emulated/0/Movies/.thumbnails/<media_id>.jpg directly
+    if let Some(mid) = media_id {
+        if let Some(raw_thumb) =
+            try_fetch_mediaprovider_thumb_bytes(runner, serial, "video", mid).await
+        {
+            if let Some(url) = finalize_cached_thumb_bytes(raw_thumb, max_dim, &cache_file).await {
+                return Ok(Some(url));
+            }
+        }
+    }
+
+    // Fallback when media_id was not supplied: resolve _id from MediaStore video/media, then check Movies/.thumbnails/<id>.jpg and legacy video/thumbnails
     let file_name = path.rsplit('/').next().unwrap_or("");
     if !file_name.is_empty() {
-        // Fast indexed query when filename is simple ASCII (`VID_20261225.mp4`); otherwise un-filtered scan
         let query_res = if is_simple_ascii_filename(file_name) {
             let where_arg = posix_shell_quote(&format!("_display_name='{file_name}'"));
             runner
@@ -358,13 +587,13 @@ pub async fn fetch_real_gallery_thumbnail(
         };
 
         if let Ok(q_out) = query_res {
-            let mut matched_id: Option<String> = None;
+            let mut matched_id: Option<u64> = None;
             for line in q_out.stdout.lines() {
                 if line.contains(file_name) {
                     for tok in line.split(|c: char| c == ',' || c.is_whitespace()) {
                         if let Some(id_val) = tok.strip_prefix("_id=") {
-                            if !id_val.is_empty() && id_val.chars().all(|c| c.is_ascii_digit()) {
-                                matched_id = Some(id_val.to_string());
+                            if let Ok(parsed_id) = id_val.trim().parse::<u64>() {
+                                matched_id = Some(parsed_id);
                                 break;
                             }
                         }
@@ -376,6 +605,17 @@ pub async fn fetch_real_gallery_thumbnail(
             }
 
             if let Some(vid_id) = matched_id {
+                if let Some(raw_thumb) =
+                    try_fetch_mediaprovider_thumb_bytes(runner, serial, "video", vid_id).await
+                {
+                    if let Some(url) =
+                        finalize_cached_thumb_bytes(raw_thumb, max_dim, &cache_file).await
+                    {
+                        return Ok(Some(url));
+                    }
+                }
+
+                // Legacy Android 8/9 fallback via content://media/external/video/thumbnails
                 let where_clause = format!("video_id={vid_id}");
                 if let Ok(t_out) = runner
                     .run_for_device(
@@ -399,30 +639,18 @@ pub async fn fetch_real_gallery_thumbnail(
                         if let Some(idx) = line.find("_data=") {
                             let thumb_path = line[idx + 6..].trim();
                             if is_safe_sdcard_delete_path(thumb_path) {
-                                let quoted_thumb = posix_shell_quote(thumb_path);
                                 if let Ok(raw) = runner
                                     .run_raw_for_device(
                                         serial,
-                                        &["exec-out", "head", "-c", "4194304", &quoted_thumb],
+                                        &["exec-out", "head", "-c", "4194304", thumb_path],
                                         Duration::from_secs(6),
                                     )
                                     .await
                                 {
-                                    if raw.len() > 64 {
-                                        if let Ok(Ok(jpeg)) = tokio::task::spawn_blocking(move || {
-                                            decode_and_resize_to_jpeg(&raw, 360)
-                                        })
-                                        .await
-                                        {
-                                            if let Some(parent) = cache_file.parent() {
-                                                let _ = fs::create_dir_all(parent);
-                                            }
-                                            let _ = fs::write(&cache_file, &jpeg);
-                                            return Ok(Some(format!(
-                                                "data:image/jpeg;base64,{}",
-                                                BASE64.encode(&jpeg)
-                                            )));
-                                        }
+                                    if let Some(url) =
+                                        finalize_cached_thumb_bytes(raw, 360, &cache_file).await
+                                    {
+                                        return Ok(Some(url));
                                     }
                                 }
                             }
@@ -434,6 +662,148 @@ pub async fn fetch_real_gallery_thumbnail(
     }
 
     Ok(None)
+}
+
+/// Fetches a batch of grid thumbnails in a single `adb shell` roundtrip by reading Android
+/// MediaProvider's pre-rendered `.thumbnails/<media_id>.jpg` files, falling back concurrently
+/// for any uncached items without a pre-rendered thumbnail.
+pub async fn fetch_real_gallery_thumbnails_batch(
+    runner: &AdbRunner,
+    app_data_dir: &Path,
+    serial: &str,
+    requests: &[BatchThumbnailRequestItem],
+    max_dim: u32,
+) -> Result<Vec<BatchThumbnailResponseItem>, String> {
+    if requests.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut results: Vec<Option<String>> = vec![None; requests.len()];
+    let mut need_shell_batch: Vec<(usize, u64, bool)> = Vec::new();
+    let mut need_fallback: Vec<usize> = Vec::new();
+
+    for (idx, req) in requests.iter().enumerate() {
+        if !is_safe_sdcard_delete_path(&req.path) {
+            continue;
+        }
+        let cache_file = cache_file_for_thumb(app_data_dir, serial, &req.path, max_dim);
+        if cache_file.is_file() {
+            if let Ok(bytes) = fs::read(&cache_file) {
+                results[idx] = Some(format!("data:image/jpeg;base64,{}", BASE64.encode(&bytes)));
+                continue;
+            }
+        }
+        if max_dim <= 400 || req.media_kind == "video" {
+            if let Some(mid) = req.media_id {
+                need_shell_batch.push((idx, mid, req.media_kind == "video"));
+                continue;
+            }
+        }
+        need_fallback.push(idx);
+    }
+
+    if !need_shell_batch.is_empty() {
+        let mut script = String::new();
+        for &(idx, mid, is_video) in &need_shell_batch {
+            let candidates = if is_video {
+                format!(
+                    "/storage/emulated/0/Movies/.thumbnails/{mid}.jpg /storage/emulated/0/DCIM/.thumbnails/{mid}.jpg /storage/emulated/0/Pictures/.thumbnails/{mid}.jpg"
+                )
+            } else {
+                format!(
+                    "/storage/emulated/0/Pictures/.thumbnails/{mid}.jpg /storage/emulated/0/DCIM/.thumbnails/{mid}.jpg"
+                )
+            };
+            script.push_str(&format!(
+                "for p in {candidates}; do if [ -s $p ]; then echo __THB__:{idx}; base64 $p; echo __THE__; break; fi; done; "
+            ));
+        }
+
+        if let Ok(out) = runner
+            .run_for_device(serial, &["shell", &script], Duration::from_secs(12))
+            .await
+        {
+            let mut active_idx: Option<usize> = None;
+            let mut b64_buf = String::new();
+
+            for line in out.stdout.lines() {
+                let trimmed = line.trim();
+                if let Some(idx_str) = trimmed.strip_prefix("__THB__:") {
+                    active_idx = idx_str.parse::<usize>().ok();
+                    b64_buf.clear();
+                } else if trimmed == "__THE__" {
+                    if let Some(r_idx) = active_idx.take() {
+                        if r_idx < requests.len() {
+                            if let Ok(raw_bytes) = BASE64.decode(b64_buf.as_bytes()) {
+                                let cache_file = cache_file_for_thumb(
+                                    app_data_dir,
+                                    serial,
+                                    &requests[r_idx].path,
+                                    max_dim,
+                                );
+                                if let Some(data_url) =
+                                    finalize_cached_thumb_bytes(raw_bytes, max_dim, &cache_file)
+                                        .await
+                                {
+                                    results[r_idx] = Some(data_url);
+                                }
+                            }
+                        }
+                    }
+                    b64_buf.clear();
+                } else if active_idx.is_some() && !trimmed.is_empty() {
+                    b64_buf.push_str(trimmed);
+                }
+            }
+        }
+
+        // Any item whose pre-rendered .thumbnails/<id>.jpg didn't exist on device falls back to direct stream
+        for &(idx, _mid, is_video) in &need_shell_batch {
+            if results[idx].is_none() && !is_video {
+                need_fallback.push(idx);
+            }
+        }
+    }
+
+    // Resolve remaining fallback items in small concurrent chunks of 4
+    for chunk in need_fallback.chunks(4) {
+        let mut handles = Vec::with_capacity(chunk.len());
+        for &idx in chunk {
+            let runner_clone = runner.clone();
+            let dir_buf = app_data_dir.to_path_buf();
+            let serial_str = serial.to_string();
+            let req_clone = requests[idx].clone();
+            handles.push(tokio::spawn(async move {
+                let res = fetch_real_gallery_thumbnail(
+                    &runner_clone,
+                    &dir_buf,
+                    &serial_str,
+                    &req_clone.path,
+                    &req_clone.media_kind,
+                    req_clone.media_id,
+                    max_dim,
+                )
+                .await
+                .ok()
+                .flatten();
+                (idx, res)
+            }));
+        }
+        for h in handles {
+            if let Ok((idx, val)) = h.await {
+                results[idx] = val;
+            }
+        }
+    }
+
+    Ok(requests
+        .iter()
+        .enumerate()
+        .map(|(idx, req)| BatchThumbnailResponseItem {
+            path: req.path.clone(),
+            data_url: results[idx].take(),
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -450,5 +820,21 @@ mod tests {
         deleted.insert(full[0].path.clone());
         let after = mock_device_gallery_for_serial("mock-poco-x6-pro", Some(&deleted));
         assert_eq!(after.len(), 135);
+    }
+
+    #[test]
+    fn parses_mediastore_rows_with_spaces_and_commas() {
+        let sample = "\
+Row: 0 _id=1000000030, _size=7833471, date_modified=1740394768, _data=/storage/emulated/0/DCIM/Camera/IMG_20250224_175928.jpg
+Row: 1 _id=1000000170, _size=162032, date_modified=1740474156, _data=/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/Photo, 1 (copy).jpg
+Row: 2 _id=1000000999, _size=0, date_modified=1740474156, _data=/storage/emulated/0/DCIM/CamScanner/empty.jpg
+";
+        let mut seen = HashSet::new();
+        let mut items = Vec::new();
+        parse_mediastore_query_rows(sample, "image", &mut seen, &mut items);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].media_id, Some(1000000030));
+        assert_eq!(items[1].media_id, Some(1000000170));
+        assert_eq!(items[1].file_name, "Photo, 1 (copy).jpg");
     }
 }

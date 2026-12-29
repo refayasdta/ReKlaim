@@ -181,7 +181,19 @@ export interface GalleryMediaItem {
   mediaKind: "image" | "video" | string;
   sizeBytes: number;
   modifiedEpoch: number;
+  mediaId?: number | null;
   previewDataUrl: string | null;
+}
+
+export interface BatchThumbnailRequestItem {
+  path: string;
+  mediaKind: string;
+  mediaId?: number | null;
+}
+
+export interface BatchThumbnailResponseItem {
+  path: string;
+  dataUrl: string | null;
 }
 
 export interface SecurityFinding {
