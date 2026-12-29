@@ -882,7 +882,7 @@ pub async fn lookup_sha256_reputation(
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent("ReKlaim-Desktop-SecurityAuditor/0.1")
+        .user_agent("ReKlaim-Desktop-SecurityAuditor/1.0")
         .build()
         .map_err(|e| format!("Failed building HTTPS client: {e}"))?;
 

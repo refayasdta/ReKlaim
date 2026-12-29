@@ -1,6 +1,6 @@
 [package]
 name = "reklaim"
-version = "0.1.0"
+version = "1.0.0"
 description = "Open-source non-root Android desktop optimizer over USB and Wireless ADB"
 authors = ["ReKlaim Contributors"]
 license = "GPL-3.0-only"

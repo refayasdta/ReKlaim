@@ -505,7 +505,7 @@ export function DashboardView() {
   ) {
     const full = {
       app: "ReKlaim",
-      version: "0.1.0",
+      version: "1.0.0",
       ...payload,
     };
     const blob = new Blob([JSON.stringify(full, null, 2)], {
