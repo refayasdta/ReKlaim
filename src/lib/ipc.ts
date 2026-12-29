@@ -1,18 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  ActionHistoryEntry,
   AdbProvisionStatus,
   BloatPresetItem,
   BloatwareScanResult,
   ConnectedDeviceItem,
   DeviceTelemetry,
+  DiffProfileRequest,
   ExecutePlanReport,
   ExecutePlanRequest,
   GalleryMediaItem,
   MdnsServiceItem,
+  ProfileDiffReport,
   ProvisionProgressEvent,
   RestorePackagesReport,
   RestorePackagesRequest,
+  SavedCleanupProfile,
+  SaveProfileRequest,
   ScannedBloatPackage,
   SecurityOverview,
   StorageChecklistItem,
@@ -34,6 +39,8 @@ const browserFallbackState = {
   wirelessConnected: false,
   removedPackages: new Set<string>(["com.mipay.wallet.in", "com.booking"]),
   disabledPackages: new Set<string>(["com.miui.yellowpage"]),
+  savedProfiles: [] as SavedCleanupProfile[],
+  actionHistory: [] as ActionHistoryEntry[],
 };
 
 const GB = 1024 * 1024 * 1024;
@@ -495,6 +502,16 @@ export const ipc = {
         browserFallbackState.removedPackages.delete(pkg);
         browserFallbackState.disabledPackages.delete(pkg);
       });
+      browserFallbackState.actionHistory = browserFallbackState.actionHistory.map(
+        (entry) => {
+          if (entry.deviceSerial !== request.serial) return entry;
+          const nextRestored = new Set(entry.restoredPackages);
+          request.packages.forEach((pkg) => {
+            if (entry.removedPackages.includes(pkg)) nextRestored.add(pkg);
+          });
+          return { ...entry, restoredPackages: Array.from(nextRestored) };
+        }
+      );
       return {
         totalRequested: request.packages.length,
         succeededCount: request.packages.length,
@@ -627,14 +644,49 @@ export const ipc = {
     request: ExecutePlanRequest
   ): Promise<ExecutePlanReport> {
     if (!isTauriRuntime()) {
+      const removed: string[] = [];
       request.debloatPackages.forEach((pkg) => {
         if (
           pkg !== "com.miui.securitycenter" &&
           pkg !== "com.google.android.gms"
         ) {
           browserFallbackState.removedPackages.add(pkg);
+          removed.push(pkg);
         }
       });
+      const total =
+        request.debloatPackages.length +
+        request.deleteStoragePaths.length +
+        (request.enablePrivateDns ? 1 : 0) +
+        (request.trimSystemCaches ? 1 : 0) +
+        (request.runSecurityAudit ? 1 : 0);
+
+      if (total > 0) {
+        const now = Math.floor(Date.now() / 1000);
+        browserFallbackState.actionHistory.unshift({
+          id: `hist-preview-${now}`,
+          timestampEpoch: now,
+          deviceSerial: request.serial,
+          deviceName: request.deviceName ?? request.serial,
+          oemCatalog: request.oemCatalog ?? "xiaomi",
+          isMock: true,
+          removedPackages: removed,
+          restoredPackages: [],
+          privateDnsEnabled: request.enablePrivateDns,
+          cachesTrimmed: request.trimSystemCaches,
+          deletedFilesCount: request.deleteStoragePaths.length,
+          reclaimedBytes: request.estimatedReclaimedBytes ?? 0,
+          totalRequested: total,
+          succeededCount: total,
+          steps: [
+            {
+              label: "Simulated batch execution",
+              success: true,
+              detail: "Completed all selected tasks in preview mode",
+            },
+          ],
+        });
+      }
       return {
         totalRequested:
           request.debloatPackages.length +
@@ -709,5 +761,138 @@ export const ipc = {
       mediaKind,
       highRes,
     });
+  },
+
+  async listSavedProfiles(): Promise<SavedCleanupProfile[]> {
+    if (!isTauriRuntime()) {
+      return [...browserFallbackState.savedProfiles];
+    }
+    return invoke<SavedCleanupProfile[]>("list_saved_profiles");
+  },
+
+  async saveCleanupProfile(
+    request: SaveProfileRequest
+  ): Promise<SavedCleanupProfile> {
+    if (!isTauriRuntime()) {
+      const now = Math.floor(Date.now() / 1000);
+      const saved: SavedCleanupProfile = {
+        id: request.id ?? `prof-${now}`,
+        name: request.name.trim(),
+        createdEpoch: now,
+        updatedEpoch: now,
+        oemCatalog: request.oemCatalog,
+        deviceModelHint: request.deviceModelHint ?? null,
+        debloatPackages: request.debloatPackages,
+        enablePrivateDns: request.enablePrivateDns,
+        storageItemIds: request.storageItemIds,
+        includeSecurityAudit: request.includeSecurityAudit,
+      };
+      browserFallbackState.savedProfiles = [
+        saved,
+        ...browserFallbackState.savedProfiles.filter(
+          (p) =>
+            p.id !== saved.id &&
+            p.name.toLowerCase() !== saved.name.toLowerCase()
+        ),
+      ];
+      return saved;
+    }
+    return invoke<SavedCleanupProfile>("save_cleanup_profile", { request });
+  },
+
+  async deleteCleanupProfile(
+    profileId: string
+  ): Promise<SavedCleanupProfile[]> {
+    if (!isTauriRuntime()) {
+      browserFallbackState.savedProfiles =
+        browserFallbackState.savedProfiles.filter((p) => p.id !== profileId);
+      return [...browserFallbackState.savedProfiles];
+    }
+    return invoke<SavedCleanupProfile[]>("delete_cleanup_profile", {
+      profileId,
+    });
+  },
+
+  async diffCleanupProfile(
+    request: DiffProfileRequest
+  ): Promise<ProfileDiffReport> {
+    if (!isTauriRuntime()) {
+      const scan = await this.scanDeviceBloatware(request.serial);
+      const byPkg = new Map(
+        scan.packages.map((p) => [p.packageName.toLowerCase(), p])
+      );
+      const activeToRemovePackages: string[] = [];
+      let alreadyRemovedCount = 0;
+      let notOnDeviceCount = 0;
+      let unsafeBlockedCount = 0;
+
+      const items = request.debloatPackages.map((pkg) => {
+        const found = byPkg.get(pkg.toLowerCase());
+        if (!found) {
+          notOnDeviceCount += 1;
+          return {
+            packageName: pkg,
+            label: pkg,
+            description: "Custom package from cleanup profile.",
+            safetyTier: "Advanced",
+            status: "not_on_device" as const,
+          };
+        }
+        if (found.safetyTier === "Unsafe") {
+          unsafeBlockedCount += 1;
+          return {
+            packageName: found.packageName,
+            label: found.label,
+            description: found.description,
+            safetyTier: found.safetyTier,
+            status: "unsafe_blocked" as const,
+          };
+        }
+        if (found.state === "uninstalled") {
+          alreadyRemovedCount += 1;
+          return {
+            packageName: found.packageName,
+            label: found.label,
+            description: found.description,
+            safetyTier: found.safetyTier,
+            status: "already_removed" as const,
+          };
+        }
+        activeToRemovePackages.push(found.packageName);
+        return {
+          packageName: found.packageName,
+          label: found.label,
+          description: found.description,
+          safetyTier: found.safetyTier,
+          status: "restored_or_active" as const,
+        };
+      });
+
+      return {
+        profileName: request.profileName,
+        totalProfilePackages: items.length,
+        activeToRemovePackages,
+        alreadyRemovedCount,
+        notOnDeviceCount,
+        unsafeBlockedCount,
+        items,
+      };
+    }
+    return invoke<ProfileDiffReport>("diff_cleanup_profile", { request });
+  },
+
+  async listActionHistory(): Promise<ActionHistoryEntry[]> {
+    if (!isTauriRuntime()) {
+      return [...browserFallbackState.actionHistory];
+    }
+    return invoke<ActionHistoryEntry[]>("list_action_history");
+  },
+
+  async clearActionHistory(): Promise<void> {
+    if (!isTauriRuntime()) {
+      browserFallbackState.actionHistory = [];
+      return;
+    }
+    return invoke<void>("clear_action_history_cmd");
   },
 };

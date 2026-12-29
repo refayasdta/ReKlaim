@@ -15,12 +15,19 @@ use crate::adb::actions::{
     ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
 };
 use crate::adb::bloatware::{
+    load_all_catalogs, mock_device_package_sets, query_real_device_package_sets,
     restore_mock_packages, restore_real_packages, scan_mock_device_bloatware,
     scan_real_device_bloatware, BloatwareScanResult, RestorePackagesReport, RestorePackagesRequest,
 };
 use crate::adb::gallery::{
     fetch_real_gallery_thumbnail, mock_device_gallery_with_state, mock_gallery_thumbnail_for_path,
     scan_real_device_gallery, GalleryMediaItem,
+};
+use crate::adb::profiles::{
+    append_action_history, clear_action_history, compute_profile_diff, delete_saved_profile,
+    load_action_history, load_saved_profiles, record_restored_in_history, upsert_saved_profile,
+    ActionHistoryEntry, DiffProfileRequest, ProfileDiffReport, SaveProfileRequest,
+    SavedCleanupProfile,
 };
 use crate::adb::storage::{
     mock_storage_stages, scan_mock_storage_streaming, scan_real_storage_streaming,
@@ -108,13 +115,22 @@ fn get_mock_mode(state: State<'_, AppState>) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn set_mock_mode(enabled: bool, state: State<'_, AppState>) -> Result<bool, String> {
+fn set_mock_mode(
+    enabled: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
     let mut guard = state
         .mock
         .lock()
         .map_err(|_| "Mock state lock poisoned".to_string())?;
     guard.enabled = enabled;
-    if !enabled {
+    if enabled {
+        if let Ok(dir) = resolve_app_data_dir(&app) {
+            let history = load_action_history(&dir);
+            guard.hydrate_from_history(&history);
+        }
+    } else {
         guard.reset_session();
     }
     Ok(guard.enabled)
@@ -347,18 +363,36 @@ async fn restore_bloatware_packages(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RestorePackagesReport, String> {
-    {
-        let mut guard = state
-            .mock
-            .lock()
-            .map_err(|_| "Mock state lock poisoned".to_string())?;
-        if is_mock_serial(&request.serial, guard.enabled) {
-            return Ok(restore_mock_packages(&mut guard, &request));
+    let report = {
+        let mut maybe_mock_report = None;
+        {
+            let mut guard = state
+                .mock
+                .lock()
+                .map_err(|_| "Mock state lock poisoned".to_string())?;
+            if is_mock_serial(&request.serial, guard.enabled) {
+                maybe_mock_report = Some(restore_mock_packages(&mut guard, &request));
+            }
         }
+        if let Some(r) = maybe_mock_report {
+            r
+        } else {
+            let runner = get_ready_runner(&app)?;
+            restore_real_packages(&runner, &request).await?
+        }
+    };
+
+    if let Ok(dir) = resolve_app_data_dir(&app) {
+        let restored: Vec<String> = report
+            .results
+            .iter()
+            .filter(|r| r.success)
+            .map(|r| r.package_name.clone())
+            .collect();
+        let _ = record_restored_in_history(&dir, &request.serial, &restored);
     }
 
-    let runner = get_ready_runner(&app)?;
-    restore_real_packages(&runner, &request).await
+    Ok(report)
 }
 
 #[tauri::command]
@@ -433,6 +467,75 @@ async fn scan_security_overview(
     scan_real_security_overview(&runner, &serial).await
 }
 
+fn persist_execution_history(
+    app: &AppHandle,
+    request: &ExecutePlanRequest,
+    report: &ExecutePlanReport,
+    is_mock: bool,
+) {
+    if report.total_requested == 0 {
+        return;
+    }
+    let Ok(dir) = resolve_app_data_dir(app) else {
+        return;
+    };
+
+    let removed_packages: Vec<String> = report
+        .steps
+        .iter()
+        .filter(|s| s.success)
+        .filter_map(|s| s.label.strip_prefix("Debloat ").map(|p| p.trim().to_string()))
+        .collect();
+
+    let private_dns_enabled = report
+        .steps
+        .iter()
+        .any(|s| s.success && s.label == "Configure system-wide Private DNS");
+
+    let caches_trimmed = report
+        .steps
+        .iter()
+        .any(|s| s.success && s.label == "Trim system & app caches");
+
+    let deleted_files_count = report
+        .steps
+        .iter()
+        .filter(|s| s.success && s.label.starts_with("Clean "))
+        .count();
+
+    let reclaimed_bytes = if deleted_files_count > 0 || caches_trimmed {
+        request.estimated_reclaimed_bytes.unwrap_or(0)
+    } else {
+        0
+    };
+
+    let entry = ActionHistoryEntry {
+        id: String::new(),
+        timestamp_epoch: 0,
+        device_serial: request.serial.clone(),
+        device_name: request
+            .device_name
+            .clone()
+            .unwrap_or_else(|| request.serial.clone()),
+        oem_catalog: request
+            .oem_catalog
+            .clone()
+            .unwrap_or_else(|| "aosp".to_string()),
+        is_mock,
+        removed_packages,
+        restored_packages: Vec::new(),
+        private_dns_enabled,
+        caches_trimmed,
+        deleted_files_count,
+        reclaimed_bytes,
+        total_requested: report.total_requested,
+        succeeded_count: report.succeeded_count,
+        steps: report.steps.clone(),
+    };
+
+    let _ = append_action_history(&dir, entry);
+}
+
 #[tauri::command]
 async fn execute_dashboard_plan(
     request: ExecutePlanRequest,
@@ -448,7 +551,6 @@ async fn execute_dashboard_plan(
     if is_mock_serial(&request.serial, mock_enabled) {
         let report = execute_plan_on_mock(&request).await;
         if let Ok(mut guard) = state.mock.lock() {
-            // Build lookup of simulated item byte sizes before marking them deleted
             let mut size_by_path = std::collections::HashMap::new();
             for (_label, _pct, stage_items) in mock_storage_stages(&request.serial, &guard) {
                 for item in stage_items {
@@ -476,11 +578,101 @@ async fn execute_dashboard_plan(
                 }
             }
         }
+        persist_execution_history(&app, &request, &report, true);
         return Ok(report);
     }
 
     let runner = get_ready_runner(&app)?;
-    execute_plan_on_android(&runner, &request).await
+    let report = execute_plan_on_android(&runner, &request).await?;
+    persist_execution_history(&app, &request, &report, false);
+    Ok(report)
+}
+
+#[tauri::command]
+fn list_saved_profiles(app: AppHandle) -> Result<Vec<SavedCleanupProfile>, String> {
+    let dir = resolve_app_data_dir(&app)?;
+    Ok(load_saved_profiles(&dir))
+}
+
+#[tauri::command]
+fn save_cleanup_profile(
+    request: SaveProfileRequest,
+    app: AppHandle,
+) -> Result<SavedCleanupProfile, String> {
+    let dir = resolve_app_data_dir(&app)?;
+    upsert_saved_profile(&dir, request)
+}
+
+#[tauri::command]
+fn delete_cleanup_profile(
+    profile_id: String,
+    app: AppHandle,
+) -> Result<Vec<SavedCleanupProfile>, String> {
+    let dir = resolve_app_data_dir(&app)?;
+    delete_saved_profile(&dir, &profile_id)
+}
+
+#[tauri::command]
+async fn diff_cleanup_profile(
+    request: DiffProfileRequest,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ProfileDiffReport, String> {
+    let app_dir = resolve_app_data_dir(&app).ok();
+    let catalogs = load_all_catalogs(app_dir.as_deref());
+
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    if is_mock_serial(&request.serial, mock_snapshot.enabled) {
+        let (_oem, installed, all_u, disabled) =
+            mock_device_package_sets(&request.serial, &mock_snapshot);
+        return Ok(compute_profile_diff(
+            &request.profile_name,
+            &request.debloat_packages,
+            &installed,
+            &all_u,
+            &disabled,
+            &catalogs,
+        ));
+    }
+
+    let runner = get_ready_runner(&app)?;
+    let (installed, all_u, disabled, _sys_u) =
+        query_real_device_package_sets(&runner, &request.serial).await?;
+    Ok(compute_profile_diff(
+        &request.profile_name,
+        &request.debloat_packages,
+        &installed,
+        &all_u,
+        &disabled,
+        &catalogs,
+    ))
+}
+
+#[tauri::command]
+fn list_action_history(app: AppHandle) -> Result<Vec<ActionHistoryEntry>, String> {
+    let dir = resolve_app_data_dir(&app)?;
+    Ok(load_action_history(&dir))
+}
+
+#[tauri::command]
+fn clear_action_history_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let dir = resolve_app_data_dir(&app)?;
+    clear_action_history(&dir)?;
+    if let Ok(mut guard) = state.mock.lock() {
+        guard.removed_packages.clear();
+        guard.restored_packages.clear();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -590,6 +782,12 @@ pub fn run() {
             cancel_storage_scan,
             scan_security_overview,
             execute_dashboard_plan,
+            list_saved_profiles,
+            save_cleanup_profile,
+            delete_cleanup_profile,
+            diff_cleanup_profile,
+            list_action_history,
+            clear_action_history_cmd,
             scan_device_gallery,
             get_gallery_thumbnail,
             open_external_url,

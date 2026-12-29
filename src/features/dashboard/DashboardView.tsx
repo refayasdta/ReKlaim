@@ -21,9 +21,12 @@ import { ipc } from "../../lib/ipc";
 import { resolvePhoneImage } from "../../lib/phoneImage";
 import { useAppStore } from "../../store/AppContext";
 import type {
+  ActionHistoryEntry,
   BloatwareScanResult,
   ExecutePlanReport,
   GalleryMediaItem,
+  ProfileDiffReport,
+  SavedCleanupProfile,
   SecurityOverview,
   StorageChecklistItem,
   StorageScanProgressEvent,
@@ -32,6 +35,10 @@ import {
   BloatwareExpandedModal,
   type BloatwareModalTab,
 } from "./BloatwareExpandedModal";
+import {
+  ProfilesExpandedModal,
+  type ProfilesModalTab,
+} from "./ProfilesExpandedModal";
 import {
   StorageExpandedModal,
   type StorageModalTab,
@@ -82,6 +89,16 @@ export function DashboardView() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const [activeProfile, setActiveProfile] = useState<ProfileId>("balanced");
+  const [isProfilesExpanded, setIsProfilesExpanded] = useState(false);
+  const [profilesInitialTab, setProfilesInitialTab] =
+    useState<ProfilesModalTab>("profiles");
+  const [savedProfiles, setSavedProfiles] = useState<SavedCleanupProfile[]>([]);
+  const [actionHistory, setActionHistory] = useState<ActionHistoryEntry[]>([]);
+  const [profileDiffReport, setProfileDiffReport] =
+    useState<ProfileDiffReport | null>(null);
+  const [activeDiffSourceProfile, setActiveDiffSourceProfile] =
+    useState<SavedCleanupProfile | null>(null);
+  const [isDiffingProfile, setIsDiffingProfile] = useState(false);
 
   const [securityOverview, setSecurityOverview] =
     useState<SecurityOverview | null>(null);
@@ -140,11 +157,26 @@ export function DashboardView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showDeleteConfirm]);
 
+  const refreshProfilesAndHistory = useCallback(async () => {
+    const [profs, hist] = await Promise.all([
+      ipc.listSavedProfiles(),
+      ipc.listActionHistory(),
+    ]);
+    setSavedProfiles(profs);
+    setActionHistory(hist);
+  }, []);
+
+  useEffect(() => {
+    void refreshProfilesAndHistory();
+  }, [refreshProfilesAndHistory]);
+
   const loadDeviceModules = useCallback(async () => {
     if (!telemetry) return;
     setIsScanningStorage(true);
     setIsScanningBloatware(true);
     setStorageScanProgress(null);
+    setProfileDiffReport(null);
+    setActiveDiffSourceProfile(null);
     streamedStorageIdsRef.current = new Set();
     setStorageItems([]);
     setCheckedStorageIds(new Set());
@@ -366,6 +398,11 @@ export function DashboardView() {
     setIsBloatwareExpanded(true);
   }
 
+  function openProfilesModal(tab: ProfilesModalTab) {
+    setProfilesInitialTab(tab);
+    setIsProfilesExpanded(true);
+  }
+
   function applyProfilePreset(profile: ProfileId) {
     setActiveProfile(profile);
     if (profile === "balanced") {
@@ -428,68 +465,182 @@ export function DashboardView() {
     }
   }
 
-  function exportProfileJson() {
-    if (!telemetry) return;
-    const payload = {
+  function downloadProfilePayload(
+    fileName: string,
+    payload: {
+      name?: string;
+      oemCatalog: string;
+      debloatPackages: string[];
+      enablePrivateDns: boolean;
+      storageItemIds: string[];
+      includeSecurityAudit: boolean;
+    }
+  ) {
+    const full = {
       app: "ReKlaim",
       version: "0.1.0",
-      oemCatalog: telemetry.oemProfile.catalogKey,
-      debloatPackages: Array.from(checkedBloatPackages),
-      enablePrivateDns,
-      storageItemIds: Array.from(checkedStorageIds),
-      includeSecurityAudit,
+      ...payload,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    const blob = new Blob([JSON.stringify(full, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `reklaim-profile-${telemetry.oemProfile.catalogKey}.json`;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
   }
 
+  function exportProfileJson() {
+    if (!telemetry) return;
+    downloadProfilePayload(
+      `reklaim-profile-${telemetry.oemProfile.catalogKey}.json`,
+      {
+        name: `${telemetry.marketingName} clean`,
+        oemCatalog: telemetry.oemProfile.catalogKey,
+        debloatPackages: Array.from(checkedBloatPackages),
+        enablePrivateDns,
+        storageItemIds: Array.from(checkedStorageIds),
+        includeSecurityAudit,
+      }
+    );
+  }
+
+  function exportSavedProfileJson(prof: SavedCleanupProfile) {
+    const slug = prof.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    downloadProfilePayload(`reklaim-profile-${slug || prof.oemCatalog}.json`, {
+      name: prof.name,
+      oemCatalog: prof.oemCatalog,
+      debloatPackages: prof.debloatPackages,
+      enablePrivateDns: prof.enablePrivateDns,
+      storageItemIds: prof.storageItemIds,
+      includeSecurityAudit: prof.includeSecurityAudit,
+    });
+  }
+
+  async function handleInspectProfileDiff(
+    profileName: string,
+    packages: string[],
+    sourceProfile?: SavedCleanupProfile
+  ) {
+    if (!telemetry) return;
+    setIsDiffingProfile(true);
+    setActiveDiffSourceProfile(sourceProfile ?? null);
+    try {
+      const diff = await ipc.diffCleanupProfile({
+        serial: telemetry.serial,
+        profileName,
+        debloatPackages: packages,
+      });
+      setProfileDiffReport(diff);
+    } finally {
+      setIsDiffingProfile(false);
+    }
+  }
+
+  function applyDiffActivePackages(
+    activePackages: string[],
+    sourceProfile?: SavedCleanupProfile | null
+  ) {
+    setCheckedBloatPackages(new Set(activePackages));
+    if (sourceProfile) {
+      setEnablePrivateDns(sourceProfile.enablePrivateDns);
+      const validIds = new Set(storageItems.map((s) => s.id));
+      const matchedIds = sourceProfile.storageItemIds.filter((id) =>
+        validIds.has(id)
+      );
+      if (matchedIds.length > 0 || sourceProfile.storageItemIds.length === 0) {
+        setCheckedStorageIds(new Set(matchedIds));
+      }
+      setIncludeSecurityAudit(sourceProfile.includeSecurityAudit);
+    }
+    setActiveProfile("custom");
+  }
+
   function handleImportProfileFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !telemetry) return;
+    const baseFileName = file.name.replace(/\.json$/i, "");
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        if (Array.isArray(parsed.debloatPackages)) {
-          const allowedSet = new Set(
-            selectableBloatPackages.map((p) => p.packageName)
-          );
-          setCheckedBloatPackages(
-            new Set(
-              parsed.debloatPackages.filter(
-                (pkg: unknown): pkg is string =>
-                  typeof pkg === "string" &&
-                  (selectableBloatPackages.length === 0 || allowedSet.has(pkg))
-              )
+        const profileName =
+          typeof parsed.name === "string" && parsed.name.trim()
+            ? parsed.name.trim()
+            : baseFileName;
+
+        const rawPackages: string[] = Array.isArray(parsed.debloatPackages)
+          ? parsed.debloatPackages.filter(
+              (pkg: unknown): pkg is string => typeof pkg === "string"
             )
-          );
-        }
+          : [];
+
         if (typeof parsed.enablePrivateDns === "boolean") {
           setEnablePrivateDns(parsed.enablePrivateDns);
         }
         if (Array.isArray(parsed.storageItemIds)) {
           const validIds = new Set(storageItems.map((s) => s.id));
           setCheckedStorageIds(
-            new Set(parsed.storageItemIds.filter((id: string) => validIds.has(id)))
+            new Set(
+              parsed.storageItemIds.filter((id: string) => validIds.has(id))
+            )
           );
         }
         if (typeof parsed.includeSecurityAudit === "boolean") {
           setIncludeSecurityAudit(parsed.includeSecurityAudit);
         }
-        setActiveProfile("custom");
+
+        // Diff imported .json against the connected phone and highlight/queue ONLY active/restored bloatware
+        setIsDiffingProfile(true);
+        openProfilesModal("diff");
+        try {
+          const diff = await ipc.diffCleanupProfile({
+            serial: telemetry.serial,
+            profileName,
+            debloatPackages: rawPackages,
+          });
+          setProfileDiffReport(diff);
+          setActiveDiffSourceProfile(null);
+          setCheckedBloatPackages(new Set(diff.activeToRemovePackages));
+          setActiveProfile("custom");
+        } finally {
+          setIsDiffingProfile(false);
+        }
       } catch {
         // ignore malformed JSON
       }
     };
     reader.readAsText(file);
     e.target.value = "";
+  }
+
+  async function handleSaveCurrentProfile(name: string) {
+    if (!telemetry) return;
+    await ipc.saveCleanupProfile({
+      name,
+      oemCatalog: telemetry.oemProfile.catalogKey,
+      deviceModelHint: telemetry.marketingName,
+      debloatPackages: Array.from(checkedBloatPackages),
+      enablePrivateDns,
+      storageItemIds: Array.from(checkedStorageIds),
+      includeSecurityAudit,
+    });
+    await refreshProfilesAndHistory();
+  }
+
+  async function handleDeleteSavedProfile(profileId: string) {
+    const next = await ipc.deleteCleanupProfile(profileId);
+    setSavedProfiles(next);
+  }
+
+  async function handleClearHistory() {
+    await ipc.clearActionHistory();
+    await Promise.all([refreshProfilesAndHistory(), rescanBloatware()]);
   }
 
   function handleRequestExecute() {
@@ -518,6 +669,9 @@ export function DashboardView() {
         trimSystemCaches: trimCaches,
         deleteStoragePaths: allDeletePaths,
         runSecurityAudit: includeSecurityAudit,
+        deviceName: telemetry.marketingName,
+        oemCatalog: telemetry.oemProfile.catalogKey,
+        estimatedReclaimedBytes: selectedStorageBytes,
       });
       setExecutionReport(report);
       setCheckedGalleryPaths(new Set());
@@ -525,6 +679,7 @@ export function DashboardView() {
         refreshActiveTelemetry(),
         rescanStorageAndGallery(),
         rescanBloatware(),
+        refreshProfilesAndHistory(),
       ]);
     } finally {
       setIsExecuting(false);
@@ -543,7 +698,11 @@ export function DashboardView() {
         serial: telemetry.serial,
         packages,
       });
-      await Promise.all([rescanBloatware(), refreshActiveTelemetry()]);
+      await Promise.all([
+        rescanBloatware(),
+        refreshActiveTelemetry(),
+        refreshProfilesAndHistory(),
+      ]);
     } finally {
       setRestoringPackages((prev) => {
         const next = new Set(prev);
@@ -783,17 +942,49 @@ export function DashboardView() {
             </div>
           </section>
 
-          {/* ROW 2 RIGHT (6 cols): Cleanup Profiles */}
-          <section className="col-span-6 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col justify-between gap-2 min-h-0">
+          {/* ROW 2 RIGHT (6 cols): Cleanup Profiles & History (Entire Card Clickable to Slide Open) */}
+          <section
+            role="button"
+            tabIndex={0}
+            onClick={() => openProfilesModal("profiles")}
+            onKeyDown={(e) => {
+              if (
+                e.target === e.currentTarget &&
+                (e.key === "Enter" || e.key === " ")
+              ) {
+                e.preventDefault();
+                openProfilesModal("profiles");
+              }
+            }}
+            style={{
+              transform: isProfilesExpanded
+                ? "translate3d(-24px, 6px, 0) scale(0.95) rotate(-2.2deg)"
+                : "translate3d(0, 0, 0) scale(1) rotate(0deg)",
+              opacity: isProfilesExpanded ? 0.4 : 1,
+              transition:
+                "transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 340ms ease",
+            }}
+            className="col-span-6 rounded-[20px] bg-paper-card hover:bg-paper-canvas/60 border border-paper-line hover:border-paper-lineStrong shadow-macos px-4 py-3.5 flex flex-col justify-between gap-2 cursor-pointer will-change-transform min-h-0"
+          >
             <div className="flex items-center justify-between border-b border-paper-line pb-2">
-              <span className="text-[12.5px] font-medium text-charcoal-900 relative after:content-[''] after:absolute after:left-0 after:right-0 after:-bottom-[9px] after:h-[2px] after:bg-charcoal-900">
-                Cleanup profiles
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[12.5px] font-medium text-charcoal-900 relative after:content-[''] after:absolute after:left-0 after:right-0 after:-bottom-[9px] after:h-[2px] after:bg-charcoal-900">
+                  Cleanup profiles
+                </span>
+                {(savedProfiles.length > 0 || actionHistory.length > 0) && (
+                  <span className="text-[11px] text-charcoal-400 tabular-nums">
+                    {savedProfiles.length} saved · {actionHistory.length} runs
+                  </span>
+                )}
+              </div>
 
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={exportProfileJson}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    exportProfileJson();
+                  }}
                   className="h-6 px-2 rounded-lg bg-paper-canvas hover:bg-paper-subtle border border-paper-line text-[11px] font-medium text-charcoal-800 inline-flex items-center gap-1 transition-colors duration-150"
                 >
                   <Download size={11} strokeWidth={1.7} />
@@ -801,7 +992,10 @@ export function DashboardView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
                   className="h-6 px-2 rounded-lg bg-paper-canvas hover:bg-paper-subtle border border-paper-line text-[11px] font-medium text-charcoal-800 inline-flex items-center gap-1 transition-colors duration-150"
                 >
                   <Upload size={11} strokeWidth={1.7} />
@@ -811,6 +1005,7 @@ export function DashboardView() {
                   ref={fileInputRef}
                   type="file"
                   accept="application/json,.json"
+                  onClick={(e) => e.stopPropagation()}
                   onChange={handleImportProfileFile}
                   className="hidden"
                 />
@@ -830,7 +1025,10 @@ export function DashboardView() {
                   <button
                     key={id}
                     type="button"
-                    onClick={() => applyProfilePreset(id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      applyProfilePreset(id);
+                    }}
                     className="w-full relative h-8 rounded-xl bg-paper-canvas hover:bg-paper-subtle border border-paper-line overflow-hidden flex items-center justify-between px-3 text-[12.5px] transition-colors duration-150"
                   >
                     <span
@@ -1151,6 +1349,31 @@ export function DashboardView() {
         restoringPackages={restoringPackages}
         onRescan={rescanBloatware}
         isScanning={isScanningBloatware}
+      />
+
+      {/* Off-Screen Sweeping Bigger Cleanup Profiles, OS-Update Diff & Undo History Card */}
+      <ProfilesExpandedModal
+        open={isProfilesExpanded}
+        initialTab={profilesInitialTab}
+        onClose={() => setIsProfilesExpanded(false)}
+        currentSerial={telemetry.serial}
+        currentDeviceName={telemetry.marketingName}
+        bloatScan={bloatScan}
+        savedProfiles={savedProfiles}
+        onSaveCurrentProfile={handleSaveCurrentProfile}
+        onDeleteSavedProfile={handleDeleteSavedProfile}
+        onExportSavedProfile={exportSavedProfileJson}
+        onExportCurrentJson={exportProfileJson}
+        onTriggerImportJson={() => fileInputRef.current?.click()}
+        diffReport={profileDiffReport}
+        isDiffing={isDiffingProfile}
+        onInspectProfileDiff={handleInspectProfileDiff}
+        onQueueDiffActivePackages={applyDiffActivePackages}
+        activeDiffSourceProfile={activeDiffSourceProfile}
+        actionHistory={actionHistory}
+        onUndoPackages={handleRestorePackages}
+        restoringPackages={restoringPackages}
+        onClearHistory={handleClearHistory}
       />
 
       {/* Explicit Destructive Storage & Gallery Deletion Confirmation Dialog */}

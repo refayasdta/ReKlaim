@@ -69,6 +69,12 @@ pub struct ExecutePlanRequest {
     pub trim_system_caches: bool,
     pub delete_storage_paths: Vec<String>,
     pub run_security_audit: bool,
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub oem_catalog: Option<String>,
+    #[serde(default)]
+    pub estimated_reclaimed_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

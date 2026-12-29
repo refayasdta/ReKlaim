@@ -204,6 +204,9 @@ export interface ExecutePlanRequest {
   trimSystemCaches: boolean;
   deleteStoragePaths: string[];
   runSecurityAudit: boolean;
+  deviceName?: string;
+  oemCatalog?: string;
+  estimatedReclaimedBytes?: number;
 }
 
 export interface ExecutionStepLog {
@@ -213,6 +216,78 @@ export interface ExecutionStepLog {
 }
 
 export interface ExecutePlanReport {
+  totalRequested: number;
+  succeededCount: number;
+  steps: ExecutionStepLog[];
+}
+
+export interface SavedCleanupProfile {
+  id: string;
+  name: string;
+  createdEpoch: number;
+  updatedEpoch: number;
+  oemCatalog: string;
+  deviceModelHint: string | null;
+  debloatPackages: string[];
+  enablePrivateDns: boolean;
+  storageItemIds: string[];
+  includeSecurityAudit: boolean;
+}
+
+export interface SaveProfileRequest {
+  id?: string | null;
+  name: string;
+  oemCatalog: string;
+  deviceModelHint?: string | null;
+  debloatPackages: string[];
+  enablePrivateDns: boolean;
+  storageItemIds: string[];
+  includeSecurityAudit: boolean;
+}
+
+export type ProfileDiffStatus =
+  | "restored_or_active"
+  | "already_removed"
+  | "not_on_device"
+  | "unsafe_blocked";
+
+export interface ProfilePackageDiffItem {
+  packageName: string;
+  label: string;
+  description: string;
+  safetyTier: string;
+  status: ProfileDiffStatus;
+}
+
+export interface ProfileDiffReport {
+  profileName: string;
+  totalProfilePackages: number;
+  activeToRemovePackages: string[];
+  alreadyRemovedCount: number;
+  notOnDeviceCount: number;
+  unsafeBlockedCount: number;
+  items: ProfilePackageDiffItem[];
+}
+
+export interface DiffProfileRequest {
+  serial: string;
+  profileName: string;
+  debloatPackages: string[];
+}
+
+export interface ActionHistoryEntry {
+  id: string;
+  timestampEpoch: number;
+  deviceSerial: string;
+  deviceName: string;
+  oemCatalog: string;
+  isMock: boolean;
+  removedPackages: string[];
+  restoredPackages: string[];
+  privateDnsEnabled: boolean;
+  cachesTrimmed: boolean;
+  deletedFilesCount: number;
+  reclaimedBytes: number;
   totalRequested: number;
   succeededCount: number;
   steps: ExecutionStepLog[];

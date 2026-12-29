@@ -90,6 +90,25 @@ impl MockRuntimeState {
             *entry = entry.saturating_add(trim_bytes);
         }
     }
+
+    /// Replays persisted simulated device debloat/restore history from disk so testing Undo
+    /// across `reklaim.exe` restarts works seamlessly on Demo Phones too.
+    pub fn hydrate_from_history(
+        &mut self,
+        history: &[crate::adb::profiles::ActionHistoryEntry],
+    ) {
+        for entry in history.iter().rev() {
+            if !entry.is_mock {
+                continue;
+            }
+            for pkg in &entry.removed_packages {
+                self.record_debloat(&entry.device_serial, pkg);
+            }
+            for pkg in &entry.restored_packages {
+                self.record_restore(&entry.device_serial, pkg);
+            }
+        }
+    }
 }
 
 pub struct MockDeviceProvider {

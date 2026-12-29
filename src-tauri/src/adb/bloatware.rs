@@ -437,12 +437,10 @@ async fn run_pm_list_with_user0_fallback(
     Ok(parse_pm_package_list(&fallback.stdout))
 }
 
-pub async fn scan_real_device_bloatware(
+pub async fn query_real_device_package_sets(
     runner: &AdbRunner,
-    app_data_dir: Option<&Path>,
     serial: &str,
-    active_oem_catalog: &str,
-) -> Result<BloatwareScanResult, String> {
+) -> Result<(HashSet<String>, HashSet<String>, HashSet<String>, HashSet<String>), String> {
     let (installed_res, all_u_res, disabled_res, system_u_res) = tokio::join!(
         run_pm_list_with_user0_fallback(runner, serial, &[]),
         run_pm_list_with_user0_fallback(runner, serial, &["-u"]),
@@ -454,6 +452,22 @@ pub async fn scan_real_device_bloatware(
     let all_with_uninstalled_set = all_u_res.unwrap_or_else(|_| installed_set.clone());
     let disabled_set = disabled_res.unwrap_or_default();
     let system_with_uninstalled_set = system_u_res.unwrap_or_default();
+    Ok((
+        installed_set,
+        all_with_uninstalled_set,
+        disabled_set,
+        system_with_uninstalled_set,
+    ))
+}
+
+pub async fn scan_real_device_bloatware(
+    runner: &AdbRunner,
+    app_data_dir: Option<&Path>,
+    serial: &str,
+    active_oem_catalog: &str,
+) -> Result<BloatwareScanResult, String> {
+    let (installed_set, all_with_uninstalled_set, disabled_set, system_with_uninstalled_set) =
+        query_real_device_package_sets(runner, serial).await?;
 
     let catalogs = load_all_catalogs(app_data_dir);
     Ok(match_device_packages(
@@ -748,15 +762,12 @@ fn mock_device_seed_packages(
     }
 }
 
-pub fn scan_mock_device_bloatware(
+pub fn mock_device_package_sets(
     serial: &str,
-    catalog_override: Option<&str>,
     mock_state: &MockRuntimeState,
-    app_data_dir: Option<&Path>,
-) -> BloatwareScanResult {
+) -> (&'static str, HashSet<String>, HashSet<String>, HashSet<String>) {
     let (default_oem, seed_installed, seed_disabled, seed_uninstalled) =
         mock_device_seed_packages(serial);
-    let active_oem = catalog_override.unwrap_or(default_oem);
 
     let session_removed = mock_state.removed_packages.get(serial);
     let session_restored = mock_state.restored_packages.get(serial);
@@ -765,7 +776,6 @@ pub fn scan_mock_device_bloatware(
     let mut disabled_set = HashSet::new();
     let mut all_u_set = HashSet::new();
 
-    // Add realistic non-bloat core framework package count padding so totalDevicePackages matches a real phone (~180)
     for idx in 0..145 {
         let core_pkg = format!("com.android.internal.framework.module_{idx}");
         installed_set.insert(core_pkg.clone());
@@ -801,6 +811,18 @@ pub fn scan_mock_device_bloatware(
         }
     }
 
+    (default_oem, installed_set, all_u_set, disabled_set)
+}
+
+pub fn scan_mock_device_bloatware(
+    serial: &str,
+    catalog_override: Option<&str>,
+    mock_state: &MockRuntimeState,
+    app_data_dir: Option<&Path>,
+) -> BloatwareScanResult {
+    let (default_oem, installed_set, all_u_set, disabled_set) =
+        mock_device_package_sets(serial, mock_state);
+    let active_oem = catalog_override.unwrap_or(default_oem);
     let system_u_set = all_u_set.clone();
     let catalogs = load_all_catalogs(app_data_dir);
     match_device_packages(
