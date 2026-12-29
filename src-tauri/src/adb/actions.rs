@@ -47,9 +47,14 @@ pub struct StorageChecklistItem {
 #[serde(rename_all = "camelCase")]
 pub struct SecurityFinding {
     pub package_name: String,
+    pub label: String,
+    pub apk_path: Option<String>,
     pub installer: String,
+    pub is_sideloaded: bool,
+    pub risk_score: u8,
+    pub risk_tags: Vec<String>,
     pub risk_note: String,
-    pub severity: String, // "review" | "info"
+    pub severity: String, // "high" | "review" | "info"
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +62,9 @@ pub struct SecurityFinding {
 pub struct SecurityOverview {
     pub total_user_apps: usize,
     pub sideloaded_count: usize,
+    pub high_risk_count: usize,
+    pub review_count: usize,
+    pub verified_store_count: usize,
     pub findings: Vec<SecurityFinding>,
 }
 
@@ -341,87 +349,17 @@ pub async fn scan_real_storage_checklist(
 }
 
 pub fn mock_security_overview() -> SecurityOverview {
-    SecurityOverview {
-        total_user_apps: 58,
-        sideloaded_count: 2,
-        findings: vec![
-            SecurityFinding {
-                package_name: "com.ext. quickscreen.assist".replace(' ', ""),
-                installer: "com.google.android.packageinstaller (Sideloaded APK)".to_string(),
-                risk_note: "Installed outside Play Store; holds Overlay permission".to_string(),
-                severity: "review".to_string(),
-            },
-            SecurityFinding {
-                package_name: "org.videolan.vlc".to_string(),
-                installer: "com.google.android.packageinstaller (Sideloaded APK)".to_string(),
-                risk_note: "Known open-source media player; standard media storage permissions".to_string(),
-                severity: "info".to_string(),
-            },
-        ],
-    }
+    crate::adb::security::mock_security_overview_for_serial(
+        "mock-poco-x6-pro",
+        &crate::providers::mock::MockRuntimeState::default(),
+    )
 }
 
 pub async fn scan_real_security_overview(
     runner: &AdbRunner,
     serial: &str,
 ) -> Result<SecurityOverview, String> {
-    let out = runner
-        .run_for_device(
-            serial,
-            &["shell", "pm", "list", "packages", "-i", "-3"],
-            Duration::from_secs(10),
-        )
-        .await?;
-
-    let mut total_user_apps = 0usize;
-    let mut findings = Vec::new();
-
-    let trusted_stores = [
-        "com.android.vending",
-        "com.sec.android.app.samsungapps",
-        "com.xiaomi.mipicks",
-        "com.heytap.market",
-    ];
-
-    for line in out.stdout.lines() {
-        // Example: package:org.videolan.vlc  installer=com.android.vending
-        let trimmed = line.trim();
-        if !trimmed.starts_with("package:") {
-            continue;
-        }
-        total_user_apps += 1;
-        let rest = &trimmed["package:".len()..];
-        let mut parts = rest.split_whitespace();
-        let Some(pkg) = parts.next() else {
-            continue;
-        };
-        let installer = parts
-            .find_map(|p| p.strip_prefix("installer="))
-            .unwrap_or("null");
-
-        let is_trusted = trusted_stores.iter().any(|s| *s == installer);
-        if !is_trusted {
-            findings.push(SecurityFinding {
-                package_name: pkg.to_string(),
-                installer: if installer == "null" {
-                    "Unknown / Direct APK sideload".to_string()
-                } else {
-                    installer.to_string()
-                },
-                risk_note: "Installed outside verified app store — verify permissions".to_string(),
-                severity: "review".to_string(),
-            });
-        }
-    }
-
-    let sideloaded_count = findings.len();
-    findings.truncate(12);
-
-    Ok(SecurityOverview {
-        total_user_apps,
-        sideloaded_count,
-        findings,
-    })
+    crate::adb::security::scan_real_security_auditor(runner, serial).await
 }
 
 pub async fn execute_plan_on_mock(req: &ExecutePlanRequest) -> ExecutePlanReport {

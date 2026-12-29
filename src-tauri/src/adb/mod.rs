@@ -5,5 +5,6 @@ pub mod gallery;
 pub mod profiles;
 pub mod provision;
 pub mod runner;
+pub mod security;
 pub mod storage;
 pub mod telemetry;

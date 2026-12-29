@@ -3,6 +3,7 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ActionHistoryEntry,
   AdbProvisionStatus,
+  ApkHashResult,
   BloatPresetItem,
   BloatwareScanResult,
   ConnectedDeviceItem,
@@ -11,6 +12,8 @@ import type {
   ExecutePlanReport,
   ExecutePlanRequest,
   GalleryMediaItem,
+  HashLookupRequest,
+  HashReputationResult,
   MdnsServiceItem,
   ProfileDiffReport,
   ProvisionProgressEvent,
@@ -620,24 +623,120 @@ export const ipc = {
     if (!isTauriRuntime()) {
       return {
         totalUserApps: 58,
-        sideloadedCount: 2,
+        sideloadedCount: 4,
+        highRiskCount: 2,
+        reviewCount: 1,
+        verifiedStoreCount: 54,
         findings: [
           {
             packageName: "com.ext.quickscreen.assist",
-            installer: "Sideloaded APK",
-            riskNote: "Installed outside Play Store; holds Overlay permission",
+            label: "QuickScreen Assist",
+            apkPath:
+              "/data/app/~~qS91mK2==/com.ext.quickscreen.assist-xR44p==/base.apk",
+            installer: "Sideloaded from Telegram",
+            isSideloaded: true,
+            riskScore: 92,
+            riskTags: [
+              "Sideloaded",
+              "Accessibility (Active)",
+              "Overlay",
+              "SMS / OTP",
+            ],
+            riskNote:
+              "Installed directly from messenger/browser, active Accessibility screen control, draw over other apps, granted SMS read/intercept",
+            severity: "high",
+          },
+          {
+            packageName: "com.apkmod.updater.dropper",
+            label: "Updater Dropper",
+            apkPath:
+              "/data/app/~~dP18zL0==/com.apkmod.updater.dropper-mN72a==/base.apk",
+            installer: "Sideloaded via Browser (com.android.chrome)",
+            isSideloaded: true,
+            riskScore: 74,
+            riskTags: ["Sideloaded", "Install APKs", "Notification Read"],
+            riskNote:
+              "Installed directly from messenger/browser, notification listener service, can silently prompt APK installs",
+            severity: "high",
+          },
+          {
+            packageName: "com.utility.floating.clipboard",
+            label: "Floating Clipboard",
+            apkPath:
+              "/data/app/~~fC63wQ1==/com.utility.floating.clipboard-bT19e==/base.apk",
+            installer: "Manual APK Sideload (Package Installer)",
+            isSideloaded: true,
+            riskScore: 44,
+            riskTags: ["Sideloaded", "Overlay"],
+            riskNote: "Installed outside verified app store, draw over other apps",
             severity: "review",
           },
           {
             packageName: "org.videolan.vlc",
-            installer: "Sideloaded APK",
-            riskNote: "Known open-source media player",
+            label: "Vlc",
+            apkPath: "/data/app/~~vL04nP8==/org.videolan.vlc-kW51c==/base.apk",
+            installer: "Manual APK Sideload (Package Installer)",
+            isSideloaded: true,
+            riskScore: 24,
+            riskTags: ["Sideloaded"],
+            riskNote:
+              "Sideloaded APK with no high-risk permission combinations",
             severity: "info",
           },
         ],
       };
     }
     return invoke<SecurityOverview>("scan_security_overview", { serial });
+  },
+
+  async hashDeviceApk(
+    serial: string,
+    packageName: string,
+    apkPath?: string | null
+  ): Promise<ApkHashResult> {
+    if (!isTauriRuntime()) {
+      const sha256 =
+        packageName === "com.ext.quickscreen.assist"
+          ? "d4f8c9a120b74e93c8a056e1f29d4b3789c6a1b2c3d4e5f60718293a4b5c6d7e"
+          : packageName === "com.apkmod.updater.dropper"
+          ? "8e31b5c092a4f6d817263544536271809a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
+          : "3a7f9e1c4b8d2056718293a4b5c6d7e8f90123456789abcdef0123456789abcd";
+      return {
+        packageName,
+        apkPath: apkPath ?? `/data/app/~~sim==/${packageName}/base.apk`,
+        sha256,
+        sizeBytes: 14_820_416,
+      };
+    }
+    return invoke<ApkHashResult>("hash_device_apk", {
+      serial,
+      packageName,
+      apkPath: apkPath ?? null,
+    });
+  },
+
+  async lookupApkHashReputation(
+    request: HashLookupRequest
+  ): Promise<HashReputationResult> {
+    if (!isTauriRuntime()) {
+      const isMalicious = request.sha256.startsWith("d4f8c9a1");
+      return {
+        sha256: request.sha256,
+        provider: request.provider,
+        verdict: isMalicious ? "malicious" : "clean",
+        detections: isMalicious ? 34 : 0,
+        totalEngines: 66,
+        signature: isMalicious
+          ? "Android.Trojan.Banker.Overlay (Preview)"
+          : null,
+        summary: isMalicious
+          ? "Known Android Accessibility + SMS overlay trojan signature"
+          : "0/66 engines flagged · clean",
+      };
+    }
+    return invoke<HashReputationResult>("lookup_apk_hash_reputation", {
+      request,
+    });
   },
 
   async executeDashboardPlan(

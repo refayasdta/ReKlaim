@@ -186,15 +186,46 @@ export interface GalleryMediaItem {
 
 export interface SecurityFinding {
   packageName: string;
+  label: string;
+  apkPath: string | null;
   installer: string;
+  isSideloaded: boolean;
+  riskScore: number;
+  riskTags: string[];
   riskNote: string;
-  severity: "review" | "info" | string;
+  severity: "high" | "review" | "info" | string;
 }
 
 export interface SecurityOverview {
   totalUserApps: number;
   sideloadedCount: number;
+  highRiskCount: number;
+  reviewCount: number;
+  verifiedStoreCount: number;
   findings: SecurityFinding[];
+}
+
+export interface ApkHashResult {
+  packageName: string;
+  apkPath: string;
+  sha256: string;
+  sizeBytes: number | null;
+}
+
+export interface HashLookupRequest {
+  sha256: string;
+  provider: "malwarebazaar" | "virustotal" | string;
+  apiKey?: string | null;
+}
+
+export interface HashReputationResult {
+  sha256: string;
+  provider: string;
+  verdict: "malicious" | "suspicious" | "clean" | "not_listed" | "error" | string;
+  detections: number | null;
+  totalEngines: number | null;
+  signature: string | null;
+  summary: string;
 }
 
 export interface ExecutePlanRequest {

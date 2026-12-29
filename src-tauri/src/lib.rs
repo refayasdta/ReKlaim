@@ -10,9 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::adb::actions::{
     execute_plan_on_android, execute_plan_on_mock, is_protected_package,
-    is_safe_sdcard_delete_path, is_valid_package_name, mock_security_overview,
-    presets_for_catalog, scan_real_security_overview, BloatPresetItem, ExecutePlanReport,
-    ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
+    is_safe_sdcard_delete_path, is_valid_package_name, presets_for_catalog, BloatPresetItem,
+    ExecutePlanReport, ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
 };
 use crate::adb::bloatware::{
     load_all_catalogs, mock_device_package_sets, query_real_device_package_sets,
@@ -42,6 +41,11 @@ use crate::adb::provision::{
     PROVISION_PROGRESS_EVENT,
 };
 use crate::adb::runner::AdbRunner;
+use crate::adb::security::{
+    hash_real_device_apk, lookup_sha256_reputation, mock_hash_device_apk,
+    mock_security_overview_for_serial, scan_real_security_auditor, ApkHashResult,
+    HashLookupRequest, HashReputationResult,
+};
 use crate::adb::telemetry::DeviceTelemetry;
 use crate::providers::android::AndroidAdbProvider;
 use crate::providers::mock::{MockDeviceProvider, MockRuntimeState};
@@ -453,6 +457,30 @@ async fn scan_security_overview(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<SecurityOverview, String> {
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    if is_mock_serial(&serial, mock_snapshot.enabled) {
+        return Ok(mock_security_overview_for_serial(&serial, &mock_snapshot));
+    }
+
+    let runner = get_ready_runner(&app)?;
+    scan_real_security_auditor(&runner, &serial).await
+}
+
+#[tauri::command]
+async fn hash_device_apk(
+    serial: String,
+    package_name: String,
+    apk_path: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ApkHashResult, String> {
     let mock_enabled = state
         .mock
         .lock()
@@ -460,11 +488,19 @@ async fn scan_security_overview(
         .enabled;
 
     if is_mock_serial(&serial, mock_enabled) {
-        return Ok(mock_security_overview());
+        tokio::time::sleep(std::time::Duration::from_millis(85)).await;
+        return mock_hash_device_apk(&package_name);
     }
 
     let runner = get_ready_runner(&app)?;
-    scan_real_security_overview(&runner, &serial).await
+    hash_real_device_apk(&runner, &serial, &package_name, apk_path.as_deref()).await
+}
+
+#[tauri::command]
+async fn lookup_apk_hash_reputation(
+    request: HashLookupRequest,
+) -> Result<HashReputationResult, String> {
+    lookup_sha256_reputation(&request).await
 }
 
 fn persist_execution_history(
@@ -781,6 +817,8 @@ pub fn run() {
             scan_storage_checklist,
             cancel_storage_scan,
             scan_security_overview,
+            hash_device_apk,
+            lookup_apk_hash_reputation,
             execute_dashboard_plan,
             list_saved_profiles,
             save_cleanup_profile,

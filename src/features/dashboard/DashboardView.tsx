@@ -40,6 +40,10 @@ import {
   type ProfilesModalTab,
 } from "./ProfilesExpandedModal";
 import {
+  SecurityExpandedModal,
+  type SecurityModalTab,
+} from "./SecurityExpandedModal";
+import {
   StorageExpandedModal,
   type StorageModalTab,
 } from "./StorageExpandedModal";
@@ -103,6 +107,10 @@ export function DashboardView() {
   const [securityOverview, setSecurityOverview] =
     useState<SecurityOverview | null>(null);
   const [includeSecurityAudit, setIncludeSecurityAudit] = useState(true);
+  const [isScanningSecurity, setIsScanningSecurity] = useState(false);
+  const [isSecurityExpanded, setIsSecurityExpanded] = useState(false);
+  const [securityInitialTab, setSecurityInitialTab] =
+    useState<SecurityModalTab>("all");
 
   const [isExecuting, setIsExecuting] = useState(false);
   const [executionReport, setExecutionReport] =
@@ -253,11 +261,25 @@ export function DashboardView() {
           )
           .map((p) => p.packageName)
       );
+      (securityOverview?.findings ?? []).forEach((f) =>
+        selectableSet.add(f.packageName)
+      );
       setCheckedBloatPackages((prev) => {
         return new Set(Array.from(prev).filter((pkg) => selectableSet.has(pkg)));
       });
     } finally {
       setIsScanningBloatware(false);
+    }
+  }, [telemetry, securityOverview]);
+
+  const rescanSecurity = useCallback(async () => {
+    if (!telemetry) return;
+    setIsScanningSecurity(true);
+    try {
+      const sec = await ipc.scanSecurityOverview(telemetry.serial);
+      setSecurityOverview(sec);
+    } finally {
+      setIsScanningSecurity(false);
     }
   }, [telemetry]);
 
@@ -401,6 +423,11 @@ export function DashboardView() {
   function openProfilesModal(tab: ProfilesModalTab) {
     setProfilesInitialTab(tab);
     setIsProfilesExpanded(true);
+  }
+
+  function openSecurityModal(tab: SecurityModalTab) {
+    setSecurityInitialTab(tab);
+    setIsSecurityExpanded(true);
   }
 
   function applyProfilePreset(profile: ProfileId) {
@@ -679,6 +706,7 @@ export function DashboardView() {
         refreshActiveTelemetry(),
         rescanStorageAndGallery(),
         rescanBloatware(),
+        rescanSecurity(),
         refreshProfilesAndHistory(),
       ]);
     } finally {
@@ -1171,14 +1199,39 @@ export function DashboardView() {
             </div>
           </section>
 
-          {/* ROW 3 RIGHT (6 cols): Security Auditor */}
-          <section className="col-span-6 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col gap-2 min-h-0 overflow-hidden">
+          {/* ROW 3 RIGHT (6 cols): Security Auditor (Entire Card Clickable to Slide Open) */}
+          <section
+            role="button"
+            tabIndex={0}
+            onClick={() => openSecurityModal("all")}
+            onKeyDown={(e) => {
+              if (
+                e.target === e.currentTarget &&
+                (e.key === "Enter" || e.key === " ")
+              ) {
+                e.preventDefault();
+                openSecurityModal("all");
+              }
+            }}
+            style={{
+              transform: isSecurityExpanded
+                ? "translate3d(-24px, 6px, 0) scale(0.95) rotate(-2.2deg)"
+                : "translate3d(0, 0, 0) scale(1) rotate(0deg)",
+              opacity: isSecurityExpanded ? 0.4 : 1,
+              transition:
+                "transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 340ms ease",
+            }}
+            className="col-span-6 rounded-[20px] bg-paper-card hover:bg-paper-canvas/60 border border-paper-line hover:border-paper-lineStrong shadow-macos px-4 py-3.5 flex flex-col gap-2 cursor-pointer will-change-transform min-h-0 overflow-hidden"
+          >
             <div className="flex items-center justify-between shrink-0">
               <h3 className="text-[14.5px] font-semibold text-charcoal-900">
                 Security auditor
               </h3>
               <span className="text-[11.5px] text-charcoal-500 tabular-nums">
                 {securityOverview?.totalUserApps ?? 0} apps
+                {securityOverview && securityOverview.highRiskCount > 0
+                  ? ` · ${securityOverview.highRiskCount} high risk`
+                  : ""}
               </span>
             </div>
 
@@ -1198,7 +1251,8 @@ export function DashboardView() {
 
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setIncludeSecurityAudit((v) => !v);
                     setActiveProfile("custom");
                   }}
@@ -1213,7 +1267,7 @@ export function DashboardView() {
               </div>
 
               {securityOverview && securityOverview.findings.length > 0 ? (
-                securityOverview.findings.slice(0, 2).map((f) => (
+                securityOverview.findings.slice(0, 3).map((f) => (
                   <div
                     key={f.packageName}
                     className="rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3"
@@ -1227,8 +1281,20 @@ export function DashboardView() {
                       </div>
                     </div>
 
-                    <span className="h-6 px-2 rounded-lg bg-paper-subtle border border-paper-line text-[11px] font-medium text-charcoal-700 inline-flex items-center shrink-0">
-                      Sideloaded
+                    <span
+                      className={`h-6 px-2 rounded-lg text-[11px] font-medium inline-flex items-center shrink-0 ${
+                        f.severity === "high"
+                          ? "bg-tone-clayBg text-tone-clay"
+                          : f.severity === "review"
+                          ? "bg-tone-ochreBg text-tone-ochre"
+                          : "bg-paper-subtle border border-paper-line text-charcoal-700"
+                      }`}
+                    >
+                      {f.severity === "high"
+                        ? "High risk"
+                        : f.severity === "review"
+                        ? "Review"
+                        : "Sideloaded"}
                     </span>
                   </div>
                 ))
@@ -1371,9 +1437,33 @@ export function DashboardView() {
         onQueueDiffActivePackages={applyDiffActivePackages}
         activeDiffSourceProfile={activeDiffSourceProfile}
         actionHistory={actionHistory}
-        onUndoPackages={handleRestorePackages}
+        onUndoPackages={async (pkgs) => {
+          await handleRestorePackages(pkgs);
+          await rescanSecurity();
+        }}
         restoringPackages={restoringPackages}
         onClearHistory={handleClearHistory}
+      />
+
+      {/* Off-Screen Sweeping Bigger Offline Security Auditor & APK SHA-256 Sheet */}
+      <SecurityExpandedModal
+        open={isSecurityExpanded}
+        initialTab={securityInitialTab}
+        serial={telemetry.serial}
+        onClose={() => setIsSecurityExpanded(false)}
+        overview={securityOverview}
+        isScanning={isScanningSecurity}
+        onRescan={() => void rescanSecurity()}
+        queuedRemovalPackages={checkedBloatPackages}
+        onToggleQueueRemoval={(pkg) => {
+          setCheckedBloatPackages((prev) => {
+            const next = new Set(prev);
+            if (next.has(pkg)) next.delete(pkg);
+            else next.add(pkg);
+            return next;
+          });
+          setActiveProfile("custom");
+        }}
       />
 
       {/* Explicit Destructive Storage & Gallery Deletion Confirmation Dialog */}
