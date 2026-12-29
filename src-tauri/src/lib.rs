@@ -2,13 +2,16 @@ pub mod adb;
 pub mod providers;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::adb::actions::{
-    execute_plan_on_android, execute_plan_on_mock, is_protected_package, is_valid_package_name,
-    mock_security_overview, mock_storage_checklist, presets_for_catalog,
-    scan_real_security_overview, scan_real_storage_checklist, BloatPresetItem, ExecutePlanReport,
+    execute_plan_on_android, execute_plan_on_mock, is_protected_package,
+    is_safe_sdcard_delete_path, is_valid_package_name, mock_security_overview,
+    presets_for_catalog, scan_real_security_overview, BloatPresetItem, ExecutePlanReport,
     ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
 };
 use crate::adb::bloatware::{
@@ -16,7 +19,12 @@ use crate::adb::bloatware::{
     scan_real_device_bloatware, BloatwareScanResult, RestorePackagesReport, RestorePackagesRequest,
 };
 use crate::adb::gallery::{
-    fetch_real_gallery_thumbnail, mock_device_gallery, scan_real_device_gallery, GalleryMediaItem,
+    fetch_real_gallery_thumbnail, mock_device_gallery_with_state, mock_gallery_thumbnail_for_path,
+    scan_real_device_gallery, GalleryMediaItem,
+};
+use crate::adb::storage::{
+    mock_storage_stages, scan_mock_storage_streaming, scan_real_storage_streaming,
+    STORAGE_SCAN_PROGRESS_EVENT,
 };
 use crate::adb::connection::{
     connect_wireless_device, disconnect_wireless_device, pair_wireless_device, ConnectedDeviceItem,
@@ -35,6 +43,7 @@ use crate::providers::DeviceProvider;
 pub struct AppState {
     pub provision_lock: tokio::sync::Mutex<()>,
     pub mock: Mutex<MockRuntimeState>,
+    pub active_storage_cancel: Mutex<Arc<AtomicBool>>,
 }
 
 impl Default for AppState {
@@ -42,6 +51,7 @@ impl Default for AppState {
         Self {
             provision_lock: tokio::sync::Mutex::new(()),
             mock: Mutex::new(MockRuntimeState::default()),
+            active_storage_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
         }
     }
 }
@@ -352,23 +362,55 @@ async fn restore_bloatware_packages(
 }
 
 #[tauri::command]
+fn cancel_storage_scan(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state
+        .active_storage_cancel
+        .lock()
+        .map_err(|_| "Storage cancel lock poisoned".to_string())?;
+    guard.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
 async fn scan_storage_checklist(
     serial: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<StorageChecklistItem>, String> {
-    let mock_enabled = state
-        .mock
-        .lock()
-        .map_err(|_| "Mock state lock poisoned".to_string())?
-        .enabled;
+    let cancel_flag = {
+        let mut guard = state
+            .active_storage_cancel
+            .lock()
+            .map_err(|_| "Storage cancel lock poisoned".to_string())?;
+        // Signal any older overlapping scan to stop before starting this fresh scan
+        guard.store(true, Ordering::Relaxed);
+        let fresh = Arc::new(AtomicBool::new(false));
+        *guard = fresh.clone();
+        fresh
+    };
 
-    if is_mock_serial(&serial, mock_enabled) {
-        return Ok(mock_storage_checklist());
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    if is_mock_serial(&serial, mock_snapshot.enabled) {
+        let app_handle = app.clone();
+        return scan_mock_storage_streaming(&serial, &mock_snapshot, &cancel_flag, move |evt| {
+            let _ = app_handle.emit(STORAGE_SCAN_PROGRESS_EVENT, evt);
+        })
+        .await;
     }
 
     let runner = get_ready_runner(&app)?;
-    scan_real_storage_checklist(&runner, &serial).await
+    let app_handle = app.clone();
+    scan_real_storage_streaming(&runner, &serial, &cancel_flag, move |evt| {
+        let _ = app_handle.emit(STORAGE_SCAN_PROGRESS_EVENT, evt);
+    })
+    .await
 }
 
 #[tauri::command]
@@ -406,9 +448,31 @@ async fn execute_dashboard_plan(
     if is_mock_serial(&request.serial, mock_enabled) {
         let report = execute_plan_on_mock(&request).await;
         if let Ok(mut guard) = state.mock.lock() {
+            // Build lookup of simulated item byte sizes before marking them deleted
+            let mut size_by_path = std::collections::HashMap::new();
+            for (_label, _pct, stage_items) in mock_storage_stages(&request.serial, &guard) {
+                for item in stage_items {
+                    if item.action_kind == "delete_path" {
+                        size_by_path.insert(item.path, item.size_bytes);
+                    }
+                }
+            }
+            for gal in mock_device_gallery_with_state(&request.serial, &guard) {
+                size_by_path.insert(gal.path, gal.size_bytes);
+            }
+
             for pkg in &request.debloat_packages {
                 if is_valid_package_name(pkg) && !is_protected_package(pkg) {
                     guard.record_debloat(&request.serial, pkg);
+                }
+            }
+            if request.trim_system_caches {
+                guard.record_trim_caches(&request.serial, 1420 * 1024 * 1024);
+            }
+            for path in &request.delete_storage_paths {
+                if is_safe_sdcard_delete_path(path) {
+                    let bytes = size_by_path.get(path.trim()).copied().unwrap_or(0);
+                    guard.record_deleted_path(&request.serial, path, bytes);
                 }
             }
         }
@@ -425,14 +489,16 @@ async fn scan_device_gallery(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<GalleryMediaItem>, String> {
-    let mock_enabled = state
-        .mock
-        .lock()
-        .map_err(|_| "Mock state lock poisoned".to_string())?
-        .enabled;
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
 
-    if is_mock_serial(&serial, mock_enabled) {
-        return Ok(mock_device_gallery());
+    if is_mock_serial(&serial, mock_snapshot.enabled) {
+        return Ok(mock_device_gallery_with_state(&serial, &mock_snapshot));
     }
 
     let runner = get_ready_runner(&app)?;
@@ -455,11 +521,8 @@ async fn get_gallery_thumbnail(
         .enabled;
 
     if is_mock_serial(&serial, mock_enabled) {
-        let found = mock_device_gallery()
-            .into_iter()
-            .find(|g| g.path == path)
-            .and_then(|g| g.preview_data_url);
-        return Ok(found);
+        tokio::time::sleep(std::time::Duration::from_millis(28)).await;
+        return Ok(mock_gallery_thumbnail_for_path(&path));
     }
 
     let runner = get_ready_runner(&app)?;
@@ -524,6 +587,7 @@ pub fn run() {
             scan_device_bloatware,
             restore_bloatware_packages,
             scan_storage_checklist,
+            cancel_storage_scan,
             scan_security_overview,
             execute_dashboard_plan,
             scan_device_gallery,

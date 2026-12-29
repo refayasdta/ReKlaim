@@ -639,10 +639,11 @@ pub async fn execute_plan_on_android(
             });
             continue;
         }
+        let quoted_path = crate::adb::storage::posix_shell_quote(path);
         let res = runner
             .run_for_device(
                 &req.serial,
-                &["shell", "rm", "-rf", "--", path],
+                &["shell", "rm", "-rf", "--", &quoted_path],
                 Duration::from_secs(15),
             )
             .await;

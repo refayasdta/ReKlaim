@@ -16,6 +16,9 @@ pub struct MockRuntimeState {
     pub wireless_connected: bool,
     pub removed_packages: HashMap<String, HashSet<String>>,
     pub restored_packages: HashMap<String, HashSet<String>>,
+    pub deleted_paths: HashMap<String, HashSet<String>>,
+    pub reclaimed_bytes: HashMap<String, u64>,
+    pub caches_trimmed: HashSet<String>,
 }
 
 impl Default for MockRuntimeState {
@@ -27,6 +30,9 @@ impl Default for MockRuntimeState {
             wireless_connected: false,
             removed_packages: HashMap::new(),
             restored_packages: HashMap::new(),
+            deleted_paths: HashMap::new(),
+            reclaimed_bytes: HashMap::new(),
+            caches_trimmed: HashSet::new(),
         }
     }
 }
@@ -38,6 +44,9 @@ impl MockRuntimeState {
         self.wireless_connected = false;
         self.removed_packages.clear();
         self.restored_packages.clear();
+        self.deleted_paths.clear();
+        self.reclaimed_bytes.clear();
+        self.caches_trimmed.clear();
     }
 
     pub fn record_debloat(&mut self, serial: &str, pkg: &str) {
@@ -61,6 +70,26 @@ impl MockRuntimeState {
             .or_default()
             .insert(trimmed);
     }
+
+    pub fn record_deleted_path(&mut self, serial: &str, path: &str, size_bytes: u64) {
+        let clean = path.trim().to_string();
+        let inserted = self
+            .deleted_paths
+            .entry(serial.to_string())
+            .or_default()
+            .insert(clean);
+        if inserted && size_bytes > 0 {
+            let entry = self.reclaimed_bytes.entry(serial.to_string()).or_insert(0);
+            *entry = entry.saturating_add(size_bytes);
+        }
+    }
+
+    pub fn record_trim_caches(&mut self, serial: &str, trim_bytes: u64) {
+        if self.caches_trimmed.insert(serial.to_string()) && trim_bytes > 0 {
+            let entry = self.reclaimed_bytes.entry(serial.to_string()).or_insert(0);
+            *entry = entry.saturating_add(trim_bytes);
+        }
+    }
 }
 
 pub struct MockDeviceProvider {
@@ -75,6 +104,59 @@ impl MockDeviceProvider {
 
 const GB: u64 = 1024 * 1024 * 1024;
 const MB: u64 = 1024 * 1024;
+
+impl MockDeviceProvider {
+    fn adjust_telemetry(&self, mut telemetry: DeviceTelemetry) -> DeviceTelemetry {
+        let reclaimed = self
+            .state
+            .reclaimed_bytes
+            .get(&telemetry.serial)
+            .copied()
+            .unwrap_or(0);
+
+        if reclaimed > 0 && telemetry.storage.total_bytes > 0 {
+            let min_os_floor = (6 * GB).min(telemetry.storage.used_bytes);
+            let new_used = telemetry
+                .storage
+                .used_bytes
+                .saturating_sub(reclaimed)
+                .max(min_os_floor);
+            let new_free = telemetry.storage.total_bytes.saturating_sub(new_used);
+            let new_pct =
+                ((new_used as f64 / telemetry.storage.total_bytes as f64) * 100.0) as f32;
+
+            telemetry.storage.used_bytes = new_used;
+            telemetry.storage.free_bytes = new_free;
+            telemetry.storage.used_percent = (new_pct * 10.0).round() / 10.0;
+        }
+
+        let removed_count = self
+            .state
+            .removed_packages
+            .get(&telemetry.serial)
+            .map(|s| s.len() as u64)
+            .unwrap_or(0);
+
+        if removed_count > 0 && telemetry.memory.total_bytes > 0 {
+            let freed_ram = removed_count.saturating_mul(36 * MB);
+            let min_ram_used = (1024 * MB).min(telemetry.memory.used_bytes);
+            let new_ram_used = telemetry
+                .memory
+                .used_bytes
+                .saturating_sub(freed_ram)
+                .max(min_ram_used);
+            let new_ram_avail = telemetry.memory.total_bytes.saturating_sub(new_ram_used);
+            let new_ram_pct =
+                ((new_ram_used as f64 / telemetry.memory.total_bytes as f64) * 100.0) as f32;
+
+            telemetry.memory.used_bytes = new_ram_used;
+            telemetry.memory.available_bytes = new_ram_avail;
+            telemetry.memory.used_percent = (new_ram_pct * 10.0).round() / 10.0;
+        }
+
+        telemetry
+    }
+}
 
 impl DeviceProvider for MockDeviceProvider {
     async fn list_devices(&self) -> Result<Vec<ConnectedDeviceItem>, String> {
@@ -168,7 +250,7 @@ impl DeviceProvider for MockDeviceProvider {
     }
 
     async fn get_telemetry(&self, serial: &str) -> Result<DeviceTelemetry, String> {
-        match serial {
+        let base = match serial {
             "mock-poco-x6-pro" => Ok(DeviceTelemetry {
                 serial: serial.to_string(),
                 transport: ConnectionTransport::Mock,
@@ -370,6 +452,43 @@ impl DeviceProvider for MockDeviceProvider {
                 },
             }),
             _ => Err(format!("Unknown mock device serial '{serial}'")),
-        }
+        }?;
+
+        Ok(self.adjust_telemetry(base))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn updates_mock_storage_and_ram_telemetry_after_cleanup() {
+        let mut state = MockRuntimeState {
+            enabled: true,
+            ..Default::default()
+        };
+        let before = MockDeviceProvider::new(state.clone())
+            .get_telemetry("mock-moto-g54-lowram")
+            .await
+            .unwrap();
+        assert_eq!(before.storage.used_bytes, 49 * GB);
+
+        state.record_deleted_path(
+            "mock-moto-g54-lowram",
+            "/storage/emulated/0/DCIM/Camera/VID_2026_0135_Stage_4K60.mp4",
+            20 * GB,
+        );
+        state.record_trim_caches("mock-moto-g54-lowram", 2 * GB);
+        state.record_debloat("mock-moto-g54-lowram", "com.facebook.services");
+
+        let after = MockDeviceProvider::new(state)
+            .get_telemetry("mock-moto-g54-lowram")
+            .await
+            .unwrap();
+        assert_eq!(after.storage.used_bytes, 27 * GB);
+        assert_eq!(after.storage.free_bytes, 26 * GB);
+        assert!(after.storage.used_percent < before.storage.used_percent);
+        assert!(after.memory.available_bytes > before.memory.available_bytes);
     }
 }

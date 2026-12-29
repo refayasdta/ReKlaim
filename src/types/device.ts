@@ -148,10 +148,30 @@ export interface StorageChecklistItem {
   id: string;
   title: string;
   path: string;
-  category: "cache" | "apk" | "media" | "large" | "temp" | string;
+  category:
+    | "cache"
+    | "apk"
+    | "messenger"
+    | "large"
+    | "duplicate"
+    | "empty"
+    | "media"
+    | "temp"
+    | string;
   sizeBytes: number;
   safeByDefault: boolean;
   actionKind: "trim_caches" | "delete_path" | string;
+}
+
+export interface StorageScanProgressEvent {
+  serial: string;
+  stage: string;
+  percent: number;
+  discoveredCount: number;
+  discoveredBytes: number;
+  latestItems: StorageChecklistItem[];
+  done: boolean;
+  cancelled: boolean;
 }
 
 export interface GalleryMediaItem {

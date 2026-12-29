@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   AppWindow,
   Check,
   CheckCircle2,
@@ -25,6 +26,7 @@ import type {
   GalleryMediaItem,
   SecurityOverview,
   StorageChecklistItem,
+  StorageScanProgressEvent,
 } from "../../types/device";
 import {
   BloatwareExpandedModal,
@@ -72,9 +74,12 @@ export function DashboardView() {
   );
 
   const [isScanningStorage, setIsScanningStorage] = useState(false);
+  const [storageScanProgress, setStorageScanProgress] =
+    useState<StorageScanProgressEvent | null>(null);
   const [isStorageExpanded, setIsStorageExpanded] = useState(false);
   const [storageInitialTab, setStorageInitialTab] =
     useState<StorageModalTab>("all");
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const [activeProfile, setActiveProfile] = useState<ProfileId>("balanced");
 
@@ -87,11 +92,62 @@ export function DashboardView() {
     useState<ExecutePlanReport | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const streamedStorageIdsRef = useRef<Set<string>>(new Set());
+
+  // Subscribe to streaming storage scan batches so items appear live stage-by-stage
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    ipc
+      .onStorageScanProgress((evt) => {
+        if (!telemetry || evt.serial !== telemetry.serial) return;
+        setStorageScanProgress(evt);
+        if (evt.latestItems.length > 0) {
+          const freshItems = evt.latestItems.filter(
+            (i) => !streamedStorageIdsRef.current.has(i.id)
+          );
+          if (freshItems.length > 0) {
+            freshItems.forEach((i) => streamedStorageIdsRef.current.add(i.id));
+            setStorageItems((prev) => {
+              const seen = new Set(prev.map((i) => i.id));
+              const additions = freshItems.filter((i) => !seen.has(i.id));
+              return additions.length > 0 ? [...prev, ...additions] : prev;
+            });
+            setCheckedStorageIds((prev) => {
+              const next = new Set(prev);
+              freshItems.forEach((item) => {
+                if (item.safeByDefault) next.add(item.id);
+              });
+              return next;
+            });
+          }
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [telemetry]);
+
+  useEffect(() => {
+    if (!showDeleteConfirm) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowDeleteConfirm(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showDeleteConfirm]);
 
   const loadDeviceModules = useCallback(async () => {
     if (!telemetry) return;
     setIsScanningStorage(true);
     setIsScanningBloatware(true);
+    setStorageScanProgress(null);
+    streamedStorageIdsRef.current = new Set();
+    setStorageItems([]);
+    setCheckedStorageIds(new Set());
     try {
       const [bloat, stor, gal, sec] = await Promise.all([
         ipc.scanDeviceBloatware(
@@ -119,9 +175,16 @@ export function DashboardView() {
       setEnablePrivateDns(true);
 
       setStorageItems(stor);
-      setCheckedStorageIds(
-        new Set(stor.filter((s) => s.safeByDefault).map((s) => s.id))
-      );
+      setCheckedStorageIds((prev) => {
+        const next = new Set(prev);
+        stor.forEach((s) => {
+          if (!streamedStorageIdsRef.current.has(s.id) && s.safeByDefault) {
+            next.add(s.id);
+          }
+        });
+        const validIds = new Set(stor.map((s) => s.id));
+        return new Set(Array.from(next).filter((id) => validIds.has(id)));
+      });
 
       setGalleryItems(gal);
       setCheckedGalleryPaths(new Set());
@@ -169,15 +232,26 @@ export function DashboardView() {
   const rescanStorageAndGallery = useCallback(async () => {
     if (!telemetry) return;
     setIsScanningStorage(true);
+    setStorageScanProgress(null);
+    streamedStorageIdsRef.current = new Set();
+    setStorageItems([]);
+    setCheckedStorageIds(new Set());
     try {
       const [stor, gal] = await Promise.all([
         ipc.scanStorageChecklist(telemetry.serial),
         ipc.scanDeviceGallery(telemetry.serial),
       ]);
       setStorageItems(stor);
-      setCheckedStorageIds(
-        new Set(stor.filter((s) => s.safeByDefault).map((s) => s.id))
-      );
+      setCheckedStorageIds((prev) => {
+        const next = new Set(prev);
+        stor.forEach((s) => {
+          if (!streamedStorageIdsRef.current.has(s.id) && s.safeByDefault) {
+            next.add(s.id);
+          }
+        });
+        const validIds = new Set(stor.map((s) => s.id));
+        return new Set(Array.from(next).filter((id) => validIds.has(id)));
+      });
       setGalleryItems(gal);
       setCheckedGalleryPaths((prev) => {
         const valid = new Set(gal.map((g) => g.path));
@@ -187,6 +261,10 @@ export function DashboardView() {
       setIsScanningStorage(false);
     }
   }, [telemetry]);
+
+  const handleCancelStorageScan = useCallback(() => {
+    void ipc.cancelStorageScan();
+  }, []);
 
   const selectableBloatPackages = useMemo(
     () =>
@@ -206,6 +284,44 @@ export function DashboardView() {
       })
       .slice(0, 8);
   }, [selectableBloatPackages, checkedBloatPackages]);
+
+  const destructiveDeleteEntries = useMemo(() => {
+    const entries: { key: string; label: string; path: string; sizeBytes: number }[] = [];
+    const seenPaths = new Set<string>();
+
+    storageItems.forEach((item) => {
+      if (checkedStorageIds.has(item.id) && item.actionKind === "delete_path") {
+        if (!seenPaths.has(item.path)) {
+          seenPaths.add(item.path);
+          entries.push({
+            key: `stor-${item.id}`,
+            label: item.title,
+            path: item.path,
+            sizeBytes: item.sizeBytes,
+          });
+        }
+      }
+    });
+
+    galleryItems.forEach((g) => {
+      if (checkedGalleryPaths.has(g.path) && !seenPaths.has(g.path)) {
+        seenPaths.add(g.path);
+        entries.push({
+          key: `gal-${g.id}`,
+          label: g.fileName,
+          path: g.path,
+          sizeBytes: g.sizeBytes,
+        });
+      }
+    });
+
+    return entries;
+  }, [storageItems, checkedStorageIds, galleryItems, checkedGalleryPaths]);
+
+  const destructiveDeleteBytes = useMemo(
+    () => destructiveDeleteEntries.reduce((acc, cur) => acc + cur.sizeBytes, 0),
+    [destructiveDeleteEntries]
+  );
 
   const selectedStorageBytes = useMemo(() => {
     const checklistSum = storageItems
@@ -299,7 +415,12 @@ export function DashboardView() {
       setCheckedStorageIds(
         new Set(
           storageItems
-            .filter((s) => s.safeByDefault || s.category === "media")
+            .filter(
+              (s) =>
+                s.safeByDefault ||
+                s.category === "media" ||
+                s.category === "messenger"
+            )
             .map((s) => s.id)
         )
       );
@@ -371,22 +492,24 @@ export function DashboardView() {
     e.target.value = "";
   }
 
-  async function handleExecuteAll() {
+  function handleRequestExecute() {
     if (!telemetry || totalSelectedTasks === 0 || isExecuting) return;
+    if (destructiveDeleteEntries.length > 0) {
+      setShowDeleteConfirm(true);
+      return;
+    }
+    void runExecutePlan();
+  }
+
+  async function runExecutePlan() {
+    if (!telemetry || totalSelectedTasks === 0 || isExecuting) return;
+    setShowDeleteConfirm(false);
     setIsExecuting(true);
     try {
       const trimCaches = storageItems.some(
         (s) => checkedStorageIds.has(s.id) && s.actionKind === "trim_caches"
       );
-      const checklistPaths = storageItems
-        .filter(
-          (s) => checkedStorageIds.has(s.id) && s.actionKind === "delete_path"
-        )
-        .map((s) => s.path);
-
-      const allDeletePaths = Array.from(
-        new Set([...checklistPaths, ...Array.from(checkedGalleryPaths)])
-      );
+      const allDeletePaths = destructiveDeleteEntries.map((e) => e.path);
 
       const report = await ipc.executeDashboardPlan({
         serial: telemetry.serial,
@@ -588,7 +711,7 @@ export function DashboardView() {
               <button
                 type="button"
                 disabled={totalSelectedTasks === 0 || isExecuting}
-                onClick={handleExecuteAll}
+                onClick={handleRequestExecute}
                 aria-label="Execute selected features"
                 className="w-20 h-20 rounded-full bg-charcoal-900 hover:bg-charcoal-800 active:scale-[0.97] disabled:opacity-35 text-paper-canvas shadow-macos-knob flex flex-col items-center justify-center gap-0.5 transition-[background-color,transform,opacity] duration-150 shrink-0"
               >
@@ -982,7 +1105,9 @@ export function DashboardView() {
           setActiveProfile("custom");
         }}
         onRescan={rescanStorageAndGallery}
+        onCancelScan={handleCancelStorageScan}
         isScanning={isScanningStorage}
+        scanProgress={storageScanProgress}
       />
 
       {/* Off-Screen Sweeping Bigger Bloatware & One-Click Restore Card */}
@@ -1027,6 +1152,86 @@ export function DashboardView() {
         onRescan={rescanBloatware}
         isScanning={isScanningBloatware}
       />
+
+      {/* Explicit Destructive Storage & Gallery Deletion Confirmation Dialog */}
+      {showDeleteConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-charcoal-900/25 backdrop-blur-[2px] flex items-center justify-center p-6"
+          onClick={() => setShowDeleteConfirm(false)}
+        >
+          <div
+            className="w-full max-w-[480px] rounded-[26px] bg-paper-card border border-paper-lineStrong shadow-macos-sheet p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-tone-clayBg text-tone-clay flex items-center justify-center shrink-0">
+                  <AlertTriangle size={17} strokeWidth={1.8} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[16px] font-semibold text-charcoal-900 leading-snug">
+                    Delete {destructiveDeleteEntries.length}{" "}
+                    {destructiveDeleteEntries.length === 1 ? "item" : "items"}{" "}
+                    permanently?
+                  </h3>
+                  <div className="text-[12.5px] text-charcoal-500 tabular-nums">
+                    {formatBytes(destructiveDeleteBytes)} will be permanently
+                    removed from device storage
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                className="w-7 h-7 rounded-full bg-paper-subtle hover:bg-paper-strong text-charcoal-500 hover:text-charcoal-900 flex items-center justify-center shrink-0"
+              >
+                <X size={14} strokeWidth={1.8} />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-paper-canvas border border-paper-line divide-y divide-paper-line max-h-[34vh] overflow-y-auto">
+              {destructiveDeleteEntries.map((entry) => (
+                <div
+                  key={entry.key}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-charcoal-900 truncate">
+                      {entry.label}
+                    </div>
+                    <div className="text-[11px] text-charcoal-400 truncate">
+                      {entry.path}
+                    </div>
+                  </div>
+                  <span className="font-medium text-charcoal-700 tabular-nums shrink-0">
+                    {entry.sizeBytes === 0
+                      ? "empty"
+                      : formatBytes(entry.sizeBytes)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                className="h-9 px-4 rounded-xl bg-paper-subtle hover:bg-paper-strong text-[12.5px] font-medium text-charcoal-800 transition-colors duration-150"
+              >
+                cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void runExecutePlan()}
+                className="h-9 px-4 rounded-xl bg-tone-clay hover:opacity-90 text-[12.5px] font-medium text-paper-card transition-opacity duration-150 tabular-nums"
+              >
+                delete {destructiveDeleteEntries.length} & execute
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Opaque Execution Summary Sheet */}
       {executionReport && (

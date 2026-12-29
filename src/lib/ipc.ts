@@ -16,6 +16,7 @@ import type {
   ScannedBloatPackage,
   SecurityOverview,
   StorageChecklistItem,
+  StorageScanProgressEvent,
   WirelessActionResult,
 } from "../types/device";
 
@@ -523,7 +524,7 @@ export const ipc = {
         },
         {
           id: "dcim-thumbs",
-          title: "Gallery regenerate-able thumbnail cache",
+          title: "Camera & Gallery thumbnail cache",
           path: "/storage/emulated/0/DCIM/.thumbnails",
           category: "cache",
           sizeBytes: 640 * MB,
@@ -531,8 +532,17 @@ export const ipc = {
           actionKind: "delete_path",
         },
         {
+          id: "wa-sent-vid",
+          title: "WhatsApp duplicated Sent videos",
+          path: "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video/Sent",
+          category: "messenger",
+          sizeBytes: 920 * MB,
+          safeByDefault: false,
+          actionKind: "delete_path",
+        },
+        {
           id: "apk-1",
-          title: "Leftover game installer package (.apk)",
+          title: "Leftover installer: GenshinImpact_Updater_v5.apk",
           path: "/storage/emulated/0/Download/GenshinImpact_Updater_v5.apk",
           category: "apk",
           sizeBytes: 385 * MB,
@@ -540,17 +550,53 @@ export const ipc = {
           actionKind: "delete_path",
         },
         {
-          id: "large-rec",
-          title: "Old 60fps screen recording (verify before deleting)",
-          path: "/storage/emulated/0/Movies/ScreenRecorder/Screenrecord-2026-10-14.mp4",
+          id: "large-ota",
+          title: "Large archive: HyperOS_OTA_Manual_Package.zip",
+          path: "/storage/emulated/0/Download/HyperOS_OTA_Manual_Package.zip",
           category: "large",
-          sizeBytes: 1840 * MB,
+          sizeBytes: 1940 * MB,
           safeByDefault: false,
+          actionKind: "delete_path",
+        },
+        {
+          id: "dup-1",
+          title: "Duplicate copy: GenshinImpact_Updater_v5 (1).apk",
+          path: "/storage/emulated/0/Download/GenshinImpact_Updater_v5 (1).apk",
+          category: "duplicate",
+          sizeBytes: 385 * MB,
+          safeByDefault: false,
+          actionKind: "delete_path",
+        },
+        {
+          id: "empty-1",
+          title: "Empty folder: Download/OldTempUnpack",
+          path: "/storage/emulated/0/Download/OldTempUnpack",
+          category: "empty",
+          sizeBytes: 0,
+          safeByDefault: true,
           actionKind: "delete_path",
         },
       ];
     }
     return invoke<StorageChecklistItem[]>("scan_storage_checklist", { serial });
+  },
+
+  async cancelStorageScan(): Promise<void> {
+    if (!isTauriRuntime()) {
+      return;
+    }
+    return invoke<void>("cancel_storage_scan");
+  },
+
+  async onStorageScanProgress(
+    handler: (event: StorageScanProgressEvent) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauriRuntime()) {
+      return () => {};
+    }
+    return listen<StorageScanProgressEvent>("storage://scan-progress", (e) => {
+      handler(e.payload);
+    });
   },
 
   async scanSecurityOverview(serial: string): Promise<SecurityOverview> {
