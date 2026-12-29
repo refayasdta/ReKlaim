@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: TypeScript, Palette Guardrail & Vite Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Enforce ReKlaim zero pure-black / pure-white palette guardrail
+        run: |
+          if grep -RInE "(#000000|#ffffff|\bbg-white\b|\bbg-black\b|\btext-white\b|\btext-black\b)" src/ | grep -v "zero pure black or pure white"; then
+            echo "Error: Pure black (#000000 / bg-black) or pure white (#FFFFFF / bg-white) token detected in src/."
+            exit 1
+          fi
+
+      - name: Typecheck frontend
+        run: npm run typecheck
+
+      - name: Build production frontend bundle
+        run: npm run build
+
+  rust-tests:
+    name: Cargo Unit Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux WebKitGTK & Tauri system dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Run Rust unit tests
+        working-directory: src-tauri
+        run: cargo test --verbose

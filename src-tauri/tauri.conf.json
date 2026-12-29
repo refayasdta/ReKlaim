@@ -27,11 +27,26 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Azaria",
+    "category": "Utility",
+    "shortDescription": "Minimalist non-root Android desktop optimizer",
+    "copyright": "Copyright (C) 2026 Azaria (GPL-3.0)",
+    "licenseFile": "../LICENSE",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
   }
 }

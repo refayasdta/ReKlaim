@@ -5,41 +5,38 @@
 <h3 align="center">Minimalist, non-root Android desktop optimizer</h3>
 
 <p align="center">
-  Early build (<code>v0.1.0</code>) · Tauri v2 · Rust · React · Official ADB
+  Tauri v2 · Rust · React · Official SHA-256 Verified ADB · GPL-3.0
 </p>
 
 ---
 
 **ReKlaim** is an open-source native desktop application that connects to Android phones over **wired USB** or **Android 11+ Wireless Debugging**—without root—to remove OEM bloatware and ad services, clean verified storage hogs, audit sideloaded apps, and save reusable cleanup profiles.
 
-> **Project Status — Early Development (`v0.1.0`):**  
-> Phase 1 (auto-provisioned official ADB engine, USB & mDNS Wireless Debugging connection flow, OEM telemetry detection, simulated demo-phone mode, and the complete 6-card desktop UI) is live. Expanded OEM package catalogs, one-click system app restore, full streaming `/sdcard` scans, and release installers are in active development (see [Roadmap](#roadmap)).
-
 ---
 
-## What Works Today (`v0.1.0`)
+## Features
 
-- **Auto-Provisioned Official ADB:** Downloads Google's official `platform-tools` over HTTPS and verifies cryptographic SHA-256 / SDK manifest checksums automatically—no manual Android SDK setup needed.
+- **Auto-Provisioned Official ADB:** Downloads Google's official `platform-tools` over HTTPS and verifies cryptographic SHA-256 & SDK manifest checksums automatically—no manual Android SDK setup needed.
 - **Wired USB & Wireless Debugging (Android 11+):** Live USB hotplug detection, local Wi-Fi mDNS discovery (`_adb-tls-pairing` & `_adb-tls-connect`), 6-digit pairing, and wireless connection.
-- **Simulated Demo Phones:** Built-in mock device mode (`POCO X6 Pro`, `Galaxy A54`, `Moto G54`, `Redmi Note 12`, `Realme 12 Pro+`) to preview and test the full dashboard without plugging in hardware.
-- **6-Card Desktop Dashboard:**
-  1. **Phone Overview:** Semi-3D device preview, connection type, OEM skin detection (**HyperOS / MIUI**, **One UI**, **ColorOS / OxygenOS / Realme UI**, **Funtouch / OriginOS**, **Pixel / AOSP**), storage usage, free RAM, and battery level.
-  2. **Bloatware & Ads:** Starter OEM ad/telemetry removal presets (`pm uninstall -k --user 0`) + system-wide **Private DNS** (`dns.adguard-dns.com`) toggle.
-  3. **Storage, Cleaner & Device Gallery:** Clickable card that slides open a full verification checklist separating safe caches (`pm trim-caches`, `.thumbnails`, debug logs, leftover `.apk` installers) from large files, plus a **Gallery** tab with on-demand photo/video thumbnail previews, lightbox zoom, and selection for deletion.
-  4. **Cleanup Profiles:** Quick presets (`balanced`, `ad-free`, `low-RAM`) plus `.json` profile export and import.
-  5. **Security Auditor:** Offline user-app scan highlighting non-store sideloaded packages.
-  6. **One-Click Batch Execution:** Runs all checked tasks across the dashboard in a single pass with bootloop and path-safety guardrails.
+- **Simulated Demo Phones:** Built-in stateful mock device mode (`POCO X6 Pro`, `Galaxy A54`, `Moto G54`, `Redmi Note 12`, `Realme 12 Pro+`) to preview and test every workflow without plugging in hardware.
+- **Zero-Scroll 6-Card Desktop Dashboard + Slide-In Detail Sheets:**
+  1. **Connected Device Overview:** Semi-3D device cutout, connection transport, OEM skin detection (**HyperOS / MIUI**, **One UI**, **ColorOS / OxygenOS / Realme UI**, **Funtouch / OriginOS**, **Pixel / AOSP**), storage usage, free RAM, and battery telemetry.
+  2. **Bloatware, Ads & One-Click Restore:** Community-editable OEM JSON package catalogs (`data/packages/`) across `Recommended`, `Advanced`, `Expert`, and locked `Unsafe` bootloop guardrails, live `pm list packages` matching, system-wide **Private DNS** (`dns.adguard-dns.com`), and **One-Click Restore** (`cmd package install-existing --user 0`).
+  3. **Streaming Storage Cleaner & Lazy Device Gallery:** Streaming, cancellable `/storage/emulated/0/` scanner covering caches (`pm trim-caches`, `.thumbnails`, OEM logs), WhatsApp/Telegram media folders, leftover `.apk` installers, large files, duplicate candidates, and empty folders—paired with an infinite-scroll **Gallery** (`IntersectionObserver` + 3-concurrent ADB thumbnail queue + `Largest` / `Newest` / `Oldest` sorting) and explicit destructive deletion confirmation.
+  4. **Persistent Cleanup Profiles & Undo History:** Quick presets (`Balanced clean`, `OEM ad-free`, `Low-RAM boost`), persistent saved profiles on disk, `.json` export/import with post-OS-update package diffing, and persistent session history with cross-restart package undo.
+  5. **Offline Security Auditor & Opt-In APK SHA-256 Checks:** Offline `dumpsys package`, Accessibility, and Device Admin permission risk scoring for user and sideloaded apps, plus opt-in on-device `sha256sum` APK hashing and hash-only **MalwareBazaar** / **VirusTotal** lookups (never transmitting APK files).
+  6. **One-Click Batch Execution:** Runs all queued tasks across the dashboard in a single guarded pass.
 
 ---
 
 ## Roadmap
 
 - [x] **Phase 1:** Tauri v2 desktop foundation, custom macOS-inspired UI, SHA-256 ADB auto-provisioning, USB & Wireless Debugging, OEM telemetry, and demo devices
-- [ ] **Phase 2:** Expanded community JSON bloatware catalogs (`data/packages/`), live on-device package matching, safety tier filters, and one-click app restore (`cmd package install-existing`)
-- [ ] **Phase 3:** Full streaming `/storage/emulated/0` scanner with live progress, cancellation, messaging media caches, duplicates, and empty folders
-- [ ] **Phase 4:** Persistent action history, local undo log, and post-OS-update `.json` profile diffing
-- [ ] **Phase 5:** Deep offline permission risk scoring (`dumpsys package`) and opt-in on-device `sha256sum` APK hash checks
-- [ ] **Phase 6:** Cross-platform installers (`.exe` / `.msi`, `.dmg`, `.AppImage`) and automated GitHub Actions releases
+- [x] **Phase 2:** Expanded community JSON bloatware catalogs (`data/packages/`), live on-device package matching, safety tier filters, and one-click app restore (`cmd package install-existing`)
+- [x] **Phase 3:** Full streaming `/storage/emulated/0` scanner with live progress, cancellation, messaging media caches, duplicates, empty folders, lazy multi-thousand gallery, and deletion confirmation
+- [x] **Phase 4:** Persistent action history, cross-restart undo log, and post-OS-update `.json` profile diffing
+- [x] **Phase 5:** Deep offline permission risk scoring (`dumpsys package`) and opt-in on-device `sha256sum` APK hash checks
+- [x] **Phase 6:** LTO-stripped binary optimization, Windows installers (`.exe` NSIS / `.msi`), and automated GitHub Actions CI & multi-OS releases
 
 ---
 
@@ -74,8 +71,14 @@ npm.cmd install
 # Launch native desktop app in live development mode
 npm.cmd run tauri:dev
 
+# Run Rust unit tests
+cd src-tauri; cargo test; cd ..
+
 # Compile standalone release executable (outputs src-tauri/target/release/reklaim.exe)
 .\node_modules\.bin\tauri.cmd build --no-bundle
+
+# Build standalone executable + Windows installers (NSIS .exe & WiX .msi under src-tauri/target/release/bundle/)
+.\node_modules\.bin\tauri.cmd build
 ```
 
 ---
