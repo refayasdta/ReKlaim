@@ -3,6 +3,7 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AdbProvisionStatus,
   BloatPresetItem,
+  BloatwareScanResult,
   ConnectedDeviceItem,
   DeviceTelemetry,
   ExecutePlanReport,
@@ -10,6 +11,9 @@ import type {
   GalleryMediaItem,
   MdnsServiceItem,
   ProvisionProgressEvent,
+  RestorePackagesReport,
+  RestorePackagesRequest,
+  ScannedBloatPackage,
   SecurityOverview,
   StorageChecklistItem,
   WirelessActionResult,
@@ -27,6 +31,8 @@ const browserFallbackState = {
   mockMode: true,
   redmiAuthorized: false,
   wirelessConnected: false,
+  removedPackages: new Set<string>(["com.mipay.wallet.in", "com.booking"]),
+  disabledPackages: new Set<string>(["com.miui.yellowpage"]),
 };
 
 const GB = 1024 * 1024 * 1024;
@@ -291,7 +297,7 @@ export const ipc = {
         {
           id: "msa",
           packageName: "com.miui.msa.global",
-          label: "MIUI / HyperOS System Ads",
+          label: "MSA System Ads (Global)",
           description: "Removes system banner and splash ad delivery service",
           safetyTier: "Recommended",
           defaultChecked: true,
@@ -307,7 +313,7 @@ export const ipc = {
         {
           id: "carousel",
           packageName: "com.miui.android.fashiongallery",
-          label: "Wallpaper Carousel / Glance Ads",
+          label: "Wallpaper Carousel",
           description: "Removes lock-screen sponsored stories",
           safetyTier: "Recommended",
           defaultChecked: true,
@@ -315,6 +321,192 @@ export const ipc = {
       ];
     }
     return invoke<BloatPresetItem[]>("get_oem_bloat_presets", { catalogKey });
+  },
+
+  async scanDeviceBloatware(
+    serial: string,
+    catalogKey?: string
+  ): Promise<BloatwareScanResult> {
+    if (!isTauriRuntime()) {
+      const base: Omit<ScannedBloatPackage, "state">[] = [
+        {
+          packageName: "com.miui.msa.global",
+          label: "MSA System Ads (Global)",
+          description:
+            "Removes MIUI and HyperOS system-wide banner and splash ad delivery service.",
+          catalog: "xiaomi",
+          category: "ads",
+          safetyTier: "Recommended",
+          defaultChecked: true,
+        },
+        {
+          packageName: "com.miui.analytics",
+          label: "Xiaomi Analytics Tracker",
+          description:
+            "Stops background usage telemetry uploads and ad-targeting wakeups.",
+          catalog: "xiaomi",
+          category: "telemetry",
+          safetyTier: "Recommended",
+          defaultChecked: true,
+        },
+        {
+          packageName: "com.miui.android.fashiongallery",
+          label: "Wallpaper Carousel",
+          description:
+            "Removes lock-screen sponsored stories and background image fetches.",
+          catalog: "xiaomi",
+          category: "ads",
+          safetyTier: "Recommended",
+          defaultChecked: true,
+        },
+        {
+          packageName: "com.glance.internet",
+          label: "Glance Lock-Screen Feed",
+          description:
+            "Disables lock-screen ad cards, live shopping promos, and background data wakeups.",
+          catalog: "carriers",
+          category: "ads",
+          safetyTier: "Recommended",
+          defaultChecked: true,
+        },
+        {
+          packageName: "com.facebook.services",
+          label: "Meta Background Services",
+          description:
+            "Removes factory-installed Meta background telemetry and integration daemon.",
+          catalog: "aosp",
+          category: "social",
+          safetyTier: "Recommended",
+          defaultChecked: true,
+        },
+        {
+          packageName: "com.miui.yellowpage",
+          label: "Xiaomi Yellow Pages",
+          description:
+            "Removes commercial directory lookup integration in the stock dialer.",
+          catalog: "xiaomi",
+          category: "bloatware",
+          safetyTier: "Recommended",
+          defaultChecked: false,
+        },
+        {
+          packageName: "com.mipay.wallet.in",
+          label: "Mi Pay Regional Wallet",
+          description:
+            "Removes regional Mi Pay promotional financial services app.",
+          catalog: "xiaomi",
+          category: "bloatware",
+          safetyTier: "Recommended",
+          defaultChecked: false,
+        },
+        {
+          packageName: "com.booking",
+          label: "Booking.com Partner Preload",
+          description: "Removes OEM-bundled Booking.com promotional install.",
+          catalog: "carriers",
+          category: "bloatware",
+          safetyTier: "Recommended",
+          defaultChecked: false,
+        },
+        {
+          packageName: "com.mi.globalbrowser",
+          label: "Mi Browser",
+          description:
+            "Xiaomi web browser with news feed notifications; keep another browser installed.",
+          catalog: "xiaomi",
+          category: "bloatware",
+          safetyTier: "Advanced",
+          defaultChecked: false,
+        },
+        {
+          packageName: "com.xiaomi.mipicks",
+          label: "GetApps Store",
+          description:
+            "Xiaomi app store that sends frequent app promos; Play Store still handles apps.",
+          catalog: "xiaomi",
+          category: "bloatware",
+          safetyTier: "Advanced",
+          defaultChecked: false,
+        },
+        {
+          packageName: "com.miui.cloudservice",
+          label: "Xiaomi Cloud Sync",
+          description:
+            "Disables Xiaomi Cloud photo, note, and settings synchronization.",
+          catalog: "xiaomi",
+          category: "cloud",
+          safetyTier: "Expert",
+          defaultChecked: false,
+        },
+        {
+          packageName: "com.miui.securitycenter",
+          label: "HyperOS / MIUI Security Core",
+          description:
+            "Protected: Removing triggers an immediate recovery bootloop on MIUI and HyperOS.",
+          catalog: "xiaomi",
+          category: "system",
+          safetyTier: "Unsafe",
+          defaultChecked: false,
+        },
+        {
+          packageName: "com.google.android.gms",
+          label: "Google Play Services",
+          description:
+            "Protected: Core Google APIs, push notifications, and account authentication.",
+          catalog: "google",
+          category: "system",
+          safetyTier: "Unsafe",
+          defaultChecked: false,
+        },
+      ];
+
+      const packages: ScannedBloatPackage[] = base.map((p) => ({
+        ...p,
+        state: browserFallbackState.removedPackages.has(p.packageName)
+          ? "uninstalled"
+          : browserFallbackState.disabledPackages.has(p.packageName)
+          ? "disabled"
+          : "installed",
+      }));
+
+      return {
+        activeOemCatalog: catalogKey ?? "xiaomi",
+        totalDevicePackages: 184,
+        matchedInstalledCount: packages.filter((p) => p.state !== "uninstalled")
+          .length,
+        restorableCount: packages.filter(
+          (p) => p.state === "uninstalled" || p.state === "disabled"
+        ).length,
+        packages,
+      };
+    }
+    return invoke<BloatwareScanResult>("scan_device_bloatware", {
+      serial,
+      catalogKey: catalogKey ?? null,
+    });
+  },
+
+  async restoreBloatwarePackages(
+    request: RestorePackagesRequest
+  ): Promise<RestorePackagesReport> {
+    if (!isTauriRuntime()) {
+      request.packages.forEach((pkg) => {
+        browserFallbackState.removedPackages.delete(pkg);
+        browserFallbackState.disabledPackages.delete(pkg);
+      });
+      return {
+        totalRequested: request.packages.length,
+        succeededCount: request.packages.length,
+        results: request.packages.map((packageName) => ({
+          packageName,
+          success: true,
+          detail: "Restored factory package for user 0 (preview)",
+        })),
+      };
+    }
+    return invoke<RestorePackagesReport>("restore_bloatware_packages", {
+      request,
+    });
   },
 
   async scanStorageChecklist(serial: string): Promise<StorageChecklistItem[]> {
@@ -389,6 +581,14 @@ export const ipc = {
     request: ExecutePlanRequest
   ): Promise<ExecutePlanReport> {
     if (!isTauriRuntime()) {
+      request.debloatPackages.forEach((pkg) => {
+        if (
+          pkg !== "com.miui.securitycenter" &&
+          pkg !== "com.google.android.gms"
+        ) {
+          browserFallbackState.removedPackages.add(pkg);
+        }
+      });
       return {
         totalRequested:
           request.debloatPackages.length +

@@ -113,6 +113,7 @@ pub fn is_valid_package_name(pkg: &str) -> bool {
 pub fn is_protected_package(pkg: &str) -> bool {
     let lower = pkg.trim().to_lowercase();
     PROTECTED_SYSTEM_PACKAGES.iter().any(|p| *p == lower)
+        || crate::adb::bloatware::is_catalog_unsafe_package(pkg)
 }
 
 pub fn is_safe_sdcard_delete_path(path: &str) -> bool {
@@ -146,128 +147,7 @@ pub fn is_safe_sdcard_delete_path(path: &str) -> bool {
 }
 
 pub fn presets_for_catalog(catalog_key: &str) -> Vec<BloatPresetItem> {
-    match catalog_key {
-        "xiaomi" => vec![
-            BloatPresetItem {
-                id: "msa".to_string(),
-                package_name: "com.miui.msa.global".to_string(),
-                label: "MIUI / HyperOS System Ads (MSA)".to_string(),
-                description: "Removes system-wide banner and splash ad delivery service".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "analytics".to_string(),
-                package_name: "com.miui.analytics".to_string(),
-                label: "Xiaomi Analytics Tracker".to_string(),
-                description: "Stops background usage telemetry and ad-targeting wakeups".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "carousel".to_string(),
-                package_name: "com.miui.android.fashiongallery".to_string(),
-                label: "Wallpaper Carousel / Glance Ads".to_string(),
-                description: "Removes lock-screen sponsored stories and background image fetches".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "daemon".to_string(),
-                package_name: "com.miui.daemon".to_string(),
-                label: "MIUI Diagnostic Daemon".to_string(),
-                description: "Reduces idle CPU logging and battery drain".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: false,
-            },
-        ],
-        "samsung" => vec![
-            BloatPresetItem {
-                id: "smax".to_string(),
-                package_name: "com.samsung.android.smax".to_string(),
-                label: "Samsung Free / News Feed".to_string(),
-                description: "Disables sponsored home-screen content feed".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "appcloud".to_string(),
-                package_name: "com.aura.oobe.samsung".to_string(),
-                label: "AppCloud Promo Installer".to_string(),
-                description: "Prevents suggested game/app prompts after One UI updates".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "marketing".to_string(),
-                package_name: "com.samsung.android.rubin.app".to_string(),
-                label: "Customization Service Ads".to_string(),
-                description: "Stops background profile tracking for promotional notifications".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "fbstub".to_string(),
-                package_name: "com.facebook.system".to_string(),
-                label: "Meta App Installer Stub".to_string(),
-                description: "Removes preinstalled background Meta updater service".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: false,
-            },
-        ],
-        "oplus" => vec![
-            BloatPresetItem {
-                id: "hotapps".to_string(),
-                package_name: "com.nearme.gamecenter".to_string(),
-                label: "Hot Apps & Game Center Promos".to_string(),
-                description: "Removes promotional home-screen folder pushes".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "glance".to_string(),
-                package_name: "com.glance.internet".to_string(),
-                label: "Lock-Screen Glance Feed".to_string(),
-                description: "Disables lock-screen ad cards and data wakeups".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "analytics_oplus".to_string(),
-                package_name: "com.oplus.statistics.rom".to_string(),
-                label: "ColorOS / Realme Telemetry".to_string(),
-                description: "Stops background diagnostic event uploads".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-        ],
-        _ => vec![
-            BloatPresetItem {
-                id: "fbservices".to_string(),
-                package_name: "com.facebook.services".to_string(),
-                label: "Preinstalled Meta Background Service".to_string(),
-                description: "Removes factory background Meta stub if present".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "partnerbookmarks".to_string(),
-                package_name: "com.android.BookmarkProvider".to_string(),
-                label: "Carrier Partner Bookmarks".to_string(),
-                description: "Removes preloaded sponsor browser bookmarks".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: true,
-            },
-            BloatPresetItem {
-                id: "feedback".to_string(),
-                package_name: "com.google.android.feedback".to_string(),
-                label: "Market Feedback Agent".to_string(),
-                description: "Stops background crash telemetry reporting service".to_string(),
-                safety_tier: "Recommended".to_string(),
-                default_checked: false,
-            },
-        ],
-    }
+    crate::adb::bloatware::catalog_presets_for_oem(catalog_key)
 }
 
 pub fn mock_storage_checklist() -> Vec<StorageChecklistItem> {

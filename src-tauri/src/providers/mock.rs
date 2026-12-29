@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::adb::connection::{
     ConnectedDeviceItem, ConnectionTransport, DeviceAuthState, MdnsServiceItem, MdnsServiceKind,
 };
@@ -12,6 +14,8 @@ pub struct MockRuntimeState {
     pub redmi_authorized: bool,
     pub wireless_paired: bool,
     pub wireless_connected: bool,
+    pub removed_packages: HashMap<String, HashSet<String>>,
+    pub restored_packages: HashMap<String, HashSet<String>>,
 }
 
 impl Default for MockRuntimeState {
@@ -21,7 +25,41 @@ impl Default for MockRuntimeState {
             redmi_authorized: false,
             wireless_paired: false,
             wireless_connected: false,
+            removed_packages: HashMap::new(),
+            restored_packages: HashMap::new(),
         }
+    }
+}
+
+impl MockRuntimeState {
+    pub fn reset_session(&mut self) {
+        self.redmi_authorized = false;
+        self.wireless_paired = false;
+        self.wireless_connected = false;
+        self.removed_packages.clear();
+        self.restored_packages.clear();
+    }
+
+    pub fn record_debloat(&mut self, serial: &str, pkg: &str) {
+        let trimmed = pkg.trim().to_string();
+        if let Some(restored) = self.restored_packages.get_mut(serial) {
+            restored.remove(&trimmed);
+        }
+        self.removed_packages
+            .entry(serial.to_string())
+            .or_default()
+            .insert(trimmed);
+    }
+
+    pub fn record_restore(&mut self, serial: &str, pkg: &str) {
+        let trimmed = pkg.trim().to_string();
+        if let Some(removed) = self.removed_packages.get_mut(serial) {
+            removed.remove(&trimmed);
+        }
+        self.restored_packages
+            .entry(serial.to_string())
+            .or_default()
+            .insert(trimmed);
     }
 }
 

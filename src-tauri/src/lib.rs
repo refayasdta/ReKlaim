@@ -6,9 +6,14 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::adb::actions::{
-    execute_plan_on_android, execute_plan_on_mock, mock_security_overview, mock_storage_checklist,
-    presets_for_catalog, scan_real_security_overview, scan_real_storage_checklist, BloatPresetItem,
-    ExecutePlanReport, ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
+    execute_plan_on_android, execute_plan_on_mock, is_protected_package, is_valid_package_name,
+    mock_security_overview, mock_storage_checklist, presets_for_catalog,
+    scan_real_security_overview, scan_real_storage_checklist, BloatPresetItem, ExecutePlanReport,
+    ExecutePlanRequest, SecurityOverview, StorageChecklistItem,
+};
+use crate::adb::bloatware::{
+    restore_mock_packages, restore_real_packages, scan_mock_device_bloatware,
+    scan_real_device_bloatware, BloatwareScanResult, RestorePackagesReport, RestorePackagesRequest,
 };
 use crate::adb::gallery::{
     fetch_real_gallery_thumbnail, mock_device_gallery, scan_real_device_gallery, GalleryMediaItem,
@@ -100,9 +105,7 @@ fn set_mock_mode(enabled: bool, state: State<'_, AppState>) -> Result<bool, Stri
         .map_err(|_| "Mock state lock poisoned".to_string())?;
     guard.enabled = enabled;
     if !enabled {
-        guard.redmi_authorized = false;
-        guard.wireless_paired = false;
-        guard.wireless_connected = false;
+        guard.reset_session();
     }
     Ok(guard.enabled)
 }
@@ -299,6 +302,56 @@ fn get_oem_bloat_presets(catalog_key: String) -> Vec<BloatPresetItem> {
 }
 
 #[tauri::command]
+async fn scan_device_bloatware(
+    serial: String,
+    catalog_key: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<BloatwareScanResult, String> {
+    let app_dir = resolve_app_data_dir(&app).ok();
+    let mock_snapshot = {
+        let guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    if is_mock_serial(&serial, mock_snapshot.enabled) {
+        return Ok(scan_mock_device_bloatware(
+            &serial,
+            catalog_key.as_deref(),
+            &mock_snapshot,
+            app_dir.as_deref(),
+        ));
+    }
+
+    let runner = get_ready_runner(&app)?;
+    let active_oem = catalog_key.unwrap_or_else(|| "aosp".to_string());
+    scan_real_device_bloatware(&runner, app_dir.as_deref(), &serial, &active_oem).await
+}
+
+#[tauri::command]
+async fn restore_bloatware_packages(
+    request: RestorePackagesRequest,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RestorePackagesReport, String> {
+    {
+        let mut guard = state
+            .mock
+            .lock()
+            .map_err(|_| "Mock state lock poisoned".to_string())?;
+        if is_mock_serial(&request.serial, guard.enabled) {
+            return Ok(restore_mock_packages(&mut guard, &request));
+        }
+    }
+
+    let runner = get_ready_runner(&app)?;
+    restore_real_packages(&runner, &request).await
+}
+
+#[tauri::command]
 async fn scan_storage_checklist(
     serial: String,
     app: AppHandle,
@@ -351,7 +404,15 @@ async fn execute_dashboard_plan(
         .enabled;
 
     if is_mock_serial(&request.serial, mock_enabled) {
-        return Ok(execute_plan_on_mock(&request).await);
+        let report = execute_plan_on_mock(&request).await;
+        if let Ok(mut guard) = state.mock.lock() {
+            for pkg in &request.debloat_packages {
+                if is_valid_package_name(pkg) && !is_protected_package(pkg) {
+                    guard.record_debloat(&request.serial, pkg);
+                }
+            }
+        }
+        return Ok(report);
     }
 
     let runner = get_ready_runner(&app)?;
@@ -460,6 +521,8 @@ pub fn run() {
             disconnect_wireless,
             get_device_telemetry,
             get_oem_bloat_presets,
+            scan_device_bloatware,
+            restore_bloatware_packages,
             scan_storage_checklist,
             scan_security_overview,
             execute_dashboard_plan,

@@ -20,12 +20,16 @@ import { ipc } from "../../lib/ipc";
 import { resolvePhoneImage } from "../../lib/phoneImage";
 import { useAppStore } from "../../store/AppContext";
 import type {
-  BloatPresetItem,
+  BloatwareScanResult,
   ExecutePlanReport,
   GalleryMediaItem,
   SecurityOverview,
   StorageChecklistItem,
 } from "../../types/device";
+import {
+  BloatwareExpandedModal,
+  type BloatwareModalTab,
+} from "./BloatwareExpandedModal";
 import {
   StorageExpandedModal,
   type StorageModalTab,
@@ -44,11 +48,18 @@ export function DashboardView() {
     openAboutPage,
   } = useAppStore();
 
-  const [bloatPresets, setBloatPresets] = useState<BloatPresetItem[]>([]);
+  const [bloatScan, setBloatScan] = useState<BloatwareScanResult | null>(null);
   const [checkedBloatPackages, setCheckedBloatPackages] = useState<Set<string>>(
     new Set()
   );
   const [enablePrivateDns, setEnablePrivateDns] = useState(true);
+  const [isScanningBloatware, setIsScanningBloatware] = useState(false);
+  const [isBloatwareExpanded, setIsBloatwareExpanded] = useState(false);
+  const [bloatwareInitialTab, setBloatwareInitialTab] =
+    useState<BloatwareModalTab>("all");
+  const [restoringPackages, setRestoringPackages] = useState<Set<string>>(
+    new Set()
+  );
 
   const [storageItems, setStorageItems] = useState<StorageChecklistItem[]>([]);
   const [checkedStorageIds, setCheckedStorageIds] = useState<Set<string>>(
@@ -80,17 +91,30 @@ export function DashboardView() {
   const loadDeviceModules = useCallback(async () => {
     if (!telemetry) return;
     setIsScanningStorage(true);
+    setIsScanningBloatware(true);
     try {
-      const [presets, stor, gal, sec] = await Promise.all([
-        ipc.getOemBloatPresets(telemetry.oemProfile.catalogKey),
+      const [bloat, stor, gal, sec] = await Promise.all([
+        ipc.scanDeviceBloatware(
+          telemetry.serial,
+          telemetry.oemProfile.catalogKey
+        ),
         ipc.scanStorageChecklist(telemetry.serial),
         ipc.scanDeviceGallery(telemetry.serial),
         ipc.scanSecurityOverview(telemetry.serial),
       ]);
 
-      setBloatPresets(presets);
+      setBloatScan(bloat);
       setCheckedBloatPackages(
-        new Set(presets.filter((p) => p.defaultChecked).map((p) => p.packageName))
+        new Set(
+          bloat.packages
+            .filter(
+              (p) =>
+                p.state !== "uninstalled" &&
+                p.safetyTier === "Recommended" &&
+                p.defaultChecked
+            )
+            .map((p) => p.packageName)
+        )
       );
       setEnablePrivateDns(true);
 
@@ -107,6 +131,7 @@ export function DashboardView() {
       setActiveProfile("balanced");
     } finally {
       setIsScanningStorage(false);
+      setIsScanningBloatware(false);
     }
   }, [telemetry]);
 
@@ -116,6 +141,30 @@ export function DashboardView() {
     }, 320);
     return () => window.clearTimeout(id);
   }, [loadDeviceModules]);
+
+  const rescanBloatware = useCallback(async () => {
+    if (!telemetry) return;
+    setIsScanningBloatware(true);
+    try {
+      const bloat = await ipc.scanDeviceBloatware(
+        telemetry.serial,
+        telemetry.oemProfile.catalogKey
+      );
+      setBloatScan(bloat);
+      const selectableSet = new Set(
+        bloat.packages
+          .filter(
+            (p) => p.state !== "uninstalled" && p.safetyTier !== "Unsafe"
+          )
+          .map((p) => p.packageName)
+      );
+      setCheckedBloatPackages((prev) => {
+        return new Set(Array.from(prev).filter((pkg) => selectableSet.has(pkg)));
+      });
+    } finally {
+      setIsScanningBloatware(false);
+    }
+  }, [telemetry]);
 
   const rescanStorageAndGallery = useCallback(async () => {
     if (!telemetry) return;
@@ -138,6 +187,25 @@ export function DashboardView() {
       setIsScanningStorage(false);
     }
   }, [telemetry]);
+
+  const selectableBloatPackages = useMemo(
+    () =>
+      (bloatScan?.packages ?? []).filter(
+        (p) => p.state !== "uninstalled" && p.safetyTier !== "Unsafe"
+      ),
+    [bloatScan]
+  );
+
+  const compactBloatPreview = useMemo(() => {
+    return [...selectableBloatPackages]
+      .sort((a, b) => {
+        const aChecked = checkedBloatPackages.has(a.packageName) ? 1 : 0;
+        const bChecked = checkedBloatPackages.has(b.packageName) ? 1 : 0;
+        if (bChecked !== aChecked) return bChecked - aChecked;
+        return 0;
+      })
+      .slice(0, 8);
+  }, [selectableBloatPackages, checkedBloatPackages]);
 
   const selectedStorageBytes = useMemo(() => {
     const checklistSum = storageItems
@@ -177,12 +245,19 @@ export function DashboardView() {
     setIsStorageExpanded(true);
   }
 
+  function openBloatwareModal(tab: BloatwareModalTab) {
+    setBloatwareInitialTab(tab);
+    setIsBloatwareExpanded(true);
+  }
+
   function applyProfilePreset(profile: ProfileId) {
     setActiveProfile(profile);
     if (profile === "balanced") {
       setCheckedBloatPackages(
         new Set(
-          bloatPresets.filter((p) => p.defaultChecked).map((p) => p.packageName)
+          selectableBloatPackages
+            .filter((p) => p.safetyTier === "Recommended" && p.defaultChecked)
+            .map((p) => p.packageName)
         )
       );
       setEnablePrivateDns(true);
@@ -191,12 +266,35 @@ export function DashboardView() {
       );
       setIncludeSecurityAudit(true);
     } else if (profile === "ad_free") {
-      setCheckedBloatPackages(new Set(bloatPresets.map((p) => p.packageName)));
+      setCheckedBloatPackages(
+        new Set(
+          selectableBloatPackages
+            .filter((p) => p.safetyTier === "Recommended")
+            .map((p) => p.packageName)
+        )
+      );
       setEnablePrivateDns(true);
       setCheckedStorageIds(new Set());
       setIncludeSecurityAudit(false);
     } else if (profile === "deep_boost") {
-      setCheckedBloatPackages(new Set(bloatPresets.map((p) => p.packageName)));
+      const deepCategories = new Set([
+        "ads",
+        "telemetry",
+        "bloatware",
+        "carrier",
+        "social",
+      ]);
+      setCheckedBloatPackages(
+        new Set(
+          selectableBloatPackages
+            .filter(
+              (p) =>
+                p.safetyTier === "Recommended" ||
+                (p.safetyTier === "Advanced" && deepCategories.has(p.category))
+            )
+            .map((p) => p.packageName)
+        )
+      );
       setEnablePrivateDns(true);
       setCheckedStorageIds(
         new Set(
@@ -239,7 +337,18 @@ export function DashboardView() {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (Array.isArray(parsed.debloatPackages)) {
-          setCheckedBloatPackages(new Set(parsed.debloatPackages));
+          const allowedSet = new Set(
+            selectableBloatPackages.map((p) => p.packageName)
+          );
+          setCheckedBloatPackages(
+            new Set(
+              parsed.debloatPackages.filter(
+                (pkg: unknown): pkg is string =>
+                  typeof pkg === "string" &&
+                  (selectableBloatPackages.length === 0 || allowedSet.has(pkg))
+              )
+            )
+          );
         }
         if (typeof parsed.enablePrivateDns === "boolean") {
           setEnablePrivateDns(parsed.enablePrivateDns);
@@ -289,9 +398,35 @@ export function DashboardView() {
       });
       setExecutionReport(report);
       setCheckedGalleryPaths(new Set());
-      await Promise.all([refreshActiveTelemetry(), rescanStorageAndGallery()]);
+      await Promise.all([
+        refreshActiveTelemetry(),
+        rescanStorageAndGallery(),
+        rescanBloatware(),
+      ]);
     } finally {
       setIsExecuting(false);
+    }
+  }
+
+  async function handleRestorePackages(packages: string[]) {
+    if (!telemetry || packages.length === 0) return;
+    setRestoringPackages((prev) => {
+      const next = new Set(prev);
+      packages.forEach((p) => next.add(p));
+      return next;
+    });
+    try {
+      await ipc.restoreBloatwarePackages({
+        serial: telemetry.serial,
+        packages,
+      });
+      await Promise.all([rescanBloatware(), refreshActiveTelemetry()]);
+    } finally {
+      setRestoringPackages((prev) => {
+        const next = new Set(prev);
+        packages.forEach((p) => next.delete(p));
+        return next;
+      });
     }
   }
 
@@ -596,35 +731,41 @@ export function DashboardView() {
 
           {/* ==================== ROW 3: 6 COLS + 6 COLS (FILLS REMAINING VIEWPORT) ==================== */}
 
-          {/* ROW 3 LEFT (6 cols): Bloatware & Ads */}
-          <section className="col-span-6 rounded-[20px] bg-paper-card border border-paper-line shadow-macos px-4 py-3.5 flex flex-col gap-2 min-h-0 overflow-hidden">
+          {/* ROW 3 LEFT (6 cols): Bloatware & Ads (Entire Card Clickable to Slide Open) */}
+          <section
+            role="button"
+            tabIndex={0}
+            onClick={() => openBloatwareModal("all")}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                openBloatwareModal("all");
+              }
+            }}
+            style={{
+              transform: isBloatwareExpanded
+                ? "translate3d(-24px, 6px, 0) scale(0.95) rotate(-2.2deg)"
+                : "translate3d(0, 0, 0) scale(1) rotate(0deg)",
+              opacity: isBloatwareExpanded ? 0.4 : 1,
+              transition:
+                "transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 340ms ease",
+            }}
+            className="col-span-6 rounded-[20px] bg-paper-card hover:bg-paper-canvas/60 border border-paper-line hover:border-paper-lineStrong shadow-macos px-4 py-3.5 flex flex-col gap-2 cursor-pointer will-change-transform min-h-0 overflow-hidden"
+          >
             <div className="flex items-center justify-between shrink-0">
               <h3 className="text-[14.5px] font-semibold text-charcoal-900">
                 Bloatware & ads
               </h3>
               <span className="text-[11.5px] text-charcoal-500 tabular-nums">
                 {checkedBloatPackages.size + (enablePrivateDns ? 1 : 0)} active
+                {bloatScan && bloatScan.restorableCount > 0
+                  ? ` · ${bloatScan.restorableCount} restorable`
+                  : ""}
               </span>
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
-              <div
-                role="switch"
-                aria-checked={enablePrivateDns}
-                tabIndex={0}
-                onClick={() => {
-                  setEnablePrivateDns((v) => !v);
-                  setActiveProfile("custom");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setEnablePrivateDns((v) => !v);
-                    setActiveProfile("custom");
-                  }
-                }}
-                className="cursor-pointer rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3"
-              >
+              <div className="rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Globe size={15} strokeWidth={1.6} className="text-charcoal-700 shrink-0" />
                   <div className="min-w-0">
@@ -637,7 +778,16 @@ export function DashboardView() {
                   </div>
                 </div>
 
-                <span
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enablePrivateDns}
+                  aria-label="Toggle Private DNS ad-guard"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEnablePrivateDns((v) => !v);
+                    setActiveProfile("custom");
+                  }}
                   className={`w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors duration-150 ${
                     enablePrivateDns
                       ? "bg-charcoal-900 justify-end"
@@ -645,39 +795,15 @@ export function DashboardView() {
                   }`}
                 >
                   <span className="w-4 h-4 rounded-full bg-paper-card shadow-macos-pill" />
-                </span>
+                </button>
               </div>
 
-              {bloatPresets.map((item) => {
+              {compactBloatPreview.map((item) => {
                 const isChecked = checkedBloatPackages.has(item.packageName);
                 return (
                   <div
                     key={item.packageName}
-                    role="switch"
-                    aria-checked={isChecked}
-                    tabIndex={0}
-                    onClick={() => {
-                      setCheckedBloatPackages((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(item.packageName)) next.delete(item.packageName);
-                        else next.add(item.packageName);
-                        return next;
-                      });
-                      setActiveProfile("custom");
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setCheckedBloatPackages((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(item.packageName)) next.delete(item.packageName);
-                          else next.add(item.packageName);
-                          return next;
-                        });
-                        setActiveProfile("custom");
-                      }
-                    }}
-                    className="cursor-pointer rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3"
+                    className="rounded-xl bg-paper-canvas border border-paper-line px-3.5 py-2 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <AppWindow
@@ -695,7 +821,21 @@ export function DashboardView() {
                       </div>
                     </div>
 
-                    <span
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isChecked}
+                      aria-label={`Toggle ${item.label}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCheckedBloatPackages((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(item.packageName)) next.delete(item.packageName);
+                          else next.add(item.packageName);
+                          return next;
+                        });
+                        setActiveProfile("custom");
+                      }}
                       className={`w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors duration-150 ${
                         isChecked
                           ? "bg-charcoal-900 justify-end"
@@ -703,7 +843,7 @@ export function DashboardView() {
                       }`}
                     >
                       <span className="w-4 h-4 rounded-full bg-paper-card shadow-macos-pill" />
-                    </span>
+                    </button>
                   </div>
                 );
               })}
@@ -843,6 +983,49 @@ export function DashboardView() {
         }}
         onRescan={rescanStorageAndGallery}
         isScanning={isScanningStorage}
+      />
+
+      {/* Off-Screen Sweeping Bigger Bloatware & One-Click Restore Card */}
+      <BloatwareExpandedModal
+        open={isBloatwareExpanded}
+        initialTab={bloatwareInitialTab}
+        onClose={() => setIsBloatwareExpanded(false)}
+        scan={bloatScan}
+        checkedPackages={checkedBloatPackages}
+        onTogglePackage={(pkg) => {
+          setCheckedBloatPackages((prev) => {
+            const next = new Set(prev);
+            if (next.has(pkg)) next.delete(pkg);
+            else next.add(pkg);
+            return next;
+          });
+          setActiveProfile("custom");
+        }}
+        enablePrivateDns={enablePrivateDns}
+        onTogglePrivateDns={() => {
+          setEnablePrivateDns((v) => !v);
+          setActiveProfile("custom");
+        }}
+        onSelectSafeOnly={() => {
+          setCheckedBloatPackages(
+            new Set(
+              selectableBloatPackages
+                .filter(
+                  (p) => p.safetyTier === "Recommended" && p.defaultChecked
+                )
+                .map((p) => p.packageName)
+            )
+          );
+          setActiveProfile("custom");
+        }}
+        onClearAll={() => {
+          setCheckedBloatPackages(new Set());
+          setActiveProfile("custom");
+        }}
+        onRestorePackages={handleRestorePackages}
+        restoringPackages={restoringPackages}
+        onRescan={rescanBloatware}
+        isScanning={isScanningBloatware}
       />
 
       {/* Opaque Execution Summary Sheet */}

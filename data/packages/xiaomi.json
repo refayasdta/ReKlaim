@@ -1,0 +1,256 @@
+{
+  "$schema": "./schema.json",
+  "catalog": "xiaomi",
+  "name": "Xiaomi HyperOS & MIUI",
+  "updated": "2026-12-29",
+  "packages": [
+    {
+      "packageName": "com.miui.msa.global",
+      "label": "MSA System Ads (Global)",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes MIUI and HyperOS system-wide banner and splash ad delivery service."
+    },
+    {
+      "packageName": "com.miui.systemAdSolution",
+      "label": "Xiaomi System Ad Solution",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes regional MIUI and HyperOS splash-screen ad broker service."
+    },
+    {
+      "packageName": "com.miui.analytics",
+      "label": "Xiaomi Analytics Tracker",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops background usage telemetry uploads and ad-targeting wakeups."
+    },
+    {
+      "packageName": "com.miui.android.fashiongallery",
+      "label": "Wallpaper Carousel",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes lock-screen sponsored stories and background image fetches."
+    },
+    {
+      "packageName": "com.miui.daemon",
+      "label": "MIUI Diagnostic Daemon",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops continuous background performance and usage profiling logs."
+    },
+    {
+      "packageName": "com.miui.hybrid",
+      "label": "Quick Apps Framework",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Disables instant mini-app web overlays often triggered by promotional links."
+    },
+    {
+      "packageName": "com.miui.hybrid.accessory",
+      "label": "Quick Apps Service Add-on",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Companion background helper for Xiaomi Quick Apps."
+    },
+    {
+      "packageName": "com.xiaomi.glgm",
+      "label": "Xiaomi Games Promo Hub",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes preloaded casual game store promotions and notification pushes."
+    },
+    {
+      "packageName": "com.mi.globalminusscreen",
+      "label": "App Vault Promo Feed",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes the left-swipe home feed with news, ads, and suggested shortcuts."
+    },
+    {
+      "packageName": "com.miui.miservice",
+      "label": "Services & Feedback",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes background Xiaomi customer feedback and diagnostic reporting app."
+    },
+    {
+      "packageName": "com.miui.bugreport",
+      "label": "Xiaomi Bug Report",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Stops crash log packaging and telemetry prompts."
+    },
+    {
+      "packageName": "com.miui.yellowpage",
+      "label": "Xiaomi Yellow Pages",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes commercial directory lookup integration in the stock dialer."
+    },
+    {
+      "packageName": "com.mipay.wallet.in",
+      "label": "Mi Pay Regional Wallet",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes regional Mi Pay promotional financial services app."
+    },
+    {
+      "packageName": "com.xiaomi.payment",
+      "label": "Mi Coin Payment Service",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes in-app billing helper used only for paid Xiaomi theme purchases."
+    },
+    {
+      "packageName": "com.mi.globalbrowser",
+      "label": "Mi Browser",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Xiaomi web browser with news feed notifications; keep another browser installed."
+    },
+    {
+      "packageName": "com.xiaomi.mipicks",
+      "label": "GetApps Store",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Xiaomi app store that sends frequent app promos; Play Store still handles apps."
+    },
+    {
+      "packageName": "com.miui.videoplayer",
+      "label": "Mi Video",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Stock video player with online streaming ads; Gallery may need VLC or Google Photos for playback."
+    },
+    {
+      "packageName": "com.miui.player",
+      "label": "Mi Music",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Stock audio player with promotional streaming tabs."
+    },
+    {
+      "packageName": "com.xiaomi.midrop",
+      "label": "ShareMe (Mi Drop)",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Xiaomi peer-to-peer file transfer utility; Android Quick Share remains available."
+    },
+    {
+      "packageName": "com.miui.cleanmaster",
+      "label": "Xiaomi Cleaner Module",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Ad-supported storage cleaner plug-in inside the Xiaomi Security app."
+    },
+    {
+      "packageName": "com.duokan.phone.remotecontroller",
+      "label": "Mi Remote",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "IR blaster remote control utility; keep if you control TVs or ACs with your phone."
+    },
+    {
+      "packageName": "com.miui.huanji",
+      "label": "Mi Mover",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Phone-to-phone migration assistant unneeded after initial device setup."
+    },
+    {
+      "packageName": "com.miui.compass",
+      "label": "Xiaomi Compass",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Standalone Xiaomi compass utility."
+    },
+    {
+      "packageName": "com.miui.cloudservice",
+      "label": "Xiaomi Cloud Sync",
+      "category": "cloud",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Disables Xiaomi Cloud photo, note, and settings synchronization."
+    },
+    {
+      "packageName": "com.miui.cloudbackup",
+      "label": "Xiaomi Cloud Backup",
+      "category": "cloud",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Disables automatic device backups to Xiaomi Cloud."
+    },
+    {
+      "packageName": "com.xiaomi.joyose",
+      "label": "Joyose Thermal & Gaming Engine",
+      "category": "system",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Handles Game Turbo thermal profiles alongside cloud rules; removing alters sustained gaming clocks."
+    },
+    {
+      "packageName": "com.miui.securitycenter",
+      "label": "HyperOS / MIUI Security Core",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Removing triggers an immediate recovery bootloop on MIUI and HyperOS."
+    },
+    {
+      "packageName": "com.xiaomi.finddevice",
+      "label": "Xiaomi Find Device Guard",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Verified at boot by HyperOS/MIUI system server; removal causes a bootloop."
+    },
+    {
+      "packageName": "com.miui.home",
+      "label": "HyperOS System Launcher",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Hosts the Android Recents overview provider and gesture navigation."
+    },
+    {
+      "packageName": "com.lbe.security.miui",
+      "label": "MIUI Permission Controller",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Required for runtime app permission prompts on Xiaomi ROMs."
+    },
+    {
+      "packageName": "com.miui.powerkeeper",
+      "label": "Battery & Performance Core",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core HyperOS power state manager; removing can break charging and refresh rate controls."
+    }
+  ]
+}

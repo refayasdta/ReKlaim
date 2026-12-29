@@ -1,0 +1,176 @@
+{
+  "$schema": "./schema.json",
+  "catalog": "google",
+  "name": "Google GMS & Preloaded Apps",
+  "updated": "2026-12-29",
+  "packages": [
+    {
+      "packageName": "com.google.android.feedback",
+      "label": "Google Market Feedback Agent",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops background crash and diagnostic telemetry reporting to Google Play."
+    },
+    {
+      "packageName": "com.google.android.apps.subscriptions.red",
+      "label": "Google One Promo Stub",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes preinstalled Google One cloud subscription promotional app."
+    },
+    {
+      "packageName": "com.google.android.videos",
+      "label": "Google TV (Play Movies)",
+      "category": "media",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes preloaded Google TV movie rental and streaming hub."
+    },
+    {
+      "packageName": "com.google.android.apps.tachyon",
+      "label": "Google Meet (Duo)",
+      "category": "social",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes factory-bundled Google Meet video calling app."
+    },
+    {
+      "packageName": "com.google.android.apps.podcasts",
+      "label": "Google Podcasts Stub",
+      "category": "media",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes discontinued preloaded Google Podcasts stub."
+    },
+    {
+      "packageName": "com.google.android.apps.magazines",
+      "label": "Google News",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes preinstalled Google News feed aggregator."
+    },
+    {
+      "packageName": "com.google.android.apps.youtube.music",
+      "label": "YouTube Music",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Preloaded streaming music player; safe to remove if you use Spotify or offline audio."
+    },
+    {
+      "packageName": "com.google.android.projection.gearhead",
+      "label": "Android Auto",
+      "category": "system",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Car infotainment projection service; keep if you connect your phone to a car display."
+    },
+    {
+      "packageName": "com.google.android.apps.wellbeing",
+      "label": "Digital Wellbeing",
+      "category": "telemetry",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Tracks continuous app screen-time usage; removing saves minor background polling."
+    },
+    {
+      "packageName": "com.google.ar.lens",
+      "label": "Google Lens",
+      "category": "assistant",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Standalone visual camera search shortcut."
+    },
+    {
+      "packageName": "com.google.android.keep",
+      "label": "Google Keep Notes",
+      "category": "cloud",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Preinstalled Google note-taking app."
+    },
+    {
+      "packageName": "com.google.android.apps.docs",
+      "label": "Google Drive",
+      "category": "cloud",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Google cloud file storage client and built-in PDF viewer."
+    },
+    {
+      "packageName": "com.google.android.youtube",
+      "label": "YouTube",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Official YouTube app preloaded on the system partition."
+    },
+    {
+      "packageName": "com.android.chrome",
+      "label": "Google Chrome",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Default web browser; ensure another browser is installed before removing."
+    },
+    {
+      "packageName": "com.google.android.googlequicksearchbox",
+      "label": "Google App & Voice Assistant",
+      "category": "assistant",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Powers Discover feed, Google Search widget, and voice assistant triggers."
+    },
+    {
+      "packageName": "com.google.android.tts",
+      "label": "Speech Services by Google",
+      "category": "assistant",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Provides text-to-speech synthesis and voice typing dictation."
+    },
+    {
+      "packageName": "com.google.android.gms",
+      "label": "Google Play Services",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core Google APIs, push notifications, and account authentication."
+    },
+    {
+      "packageName": "com.google.android.gsf",
+      "label": "Google Services Framework",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core Play Services device ID and cloud messaging dependency."
+    },
+    {
+      "packageName": "com.android.vending",
+      "label": "Google Play Store",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Primary Android app store and license verification service."
+    },
+    {
+      "packageName": "com.google.android.webview",
+      "label": "Android System WebView",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Embedded browser engine required by banking, login, and hybrid apps."
+    },
+    {
+      "packageName": "com.google.android.permissioncontroller",
+      "label": "Google Permission Controller",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Manages runtime app permissions; removing prevents apps from starting."
+    }
+  ]
+}

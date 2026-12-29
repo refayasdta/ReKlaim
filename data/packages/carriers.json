@@ -1,0 +1,176 @@
+{
+  "$schema": "./schema.json",
+  "catalog": "carriers",
+  "name": "Carrier & Partner Promo Preloads",
+  "updated": "2026-12-29",
+  "packages": [
+    {
+      "packageName": "com.aura.oobe.samsung",
+      "label": "AppCloud Promo Installer (Samsung)",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Prevents ironSource AppCloud game and app install prompts after One UI updates."
+    },
+    {
+      "packageName": "com.aura.oobe.motorola",
+      "label": "AppCloud Promo Installer (Motorola)",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes background suggested app installer on Motorola devices."
+    },
+    {
+      "packageName": "com.aura.oobe.vodafone",
+      "label": "Vodafone AppBox Installer",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes carrier onboarding app-recommendation prompts."
+    },
+    {
+      "packageName": "com.ironsource.appcloud.oobe",
+      "label": "ironSource AppCloud Engine",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes third-party promotional app discovery and silent preload agent."
+    },
+    {
+      "packageName": "com.ironsource.appcloud.oobe.hutchison",
+      "label": "Three / Hutchison AppCloud",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes carrier-branded ironSource promotional app installer."
+    },
+    {
+      "packageName": "com.glance.internet",
+      "label": "Glance Lock-Screen Feed",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Disables lock-screen ad cards, live shopping promos, and background data wakeups."
+    },
+    {
+      "packageName": "com.dti.samsung",
+      "label": "Digital Turbine Ignite (Samsung)",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops carrier silent background game installations after firmware updates."
+    },
+    {
+      "packageName": "com.dti.motorola",
+      "label": "Digital Turbine Ignite (Motorola)",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops carrier background sponsored app pushes on Motorola phones."
+    },
+    {
+      "packageName": "com.LogiaGroup.LogiaDeck",
+      "label": "Carrier App Deck",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes regional carrier-bundled promotional app installer."
+    },
+    {
+      "packageName": "com.netflix.partner.activation",
+      "label": "Netflix Partner Activation Stub",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes background Netflix OEM attribution stub without breaking Netflix playback."
+    },
+    {
+      "packageName": "com.amazon.appmanager",
+      "label": "Amazon App Manager Stub",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes preinstalled background updater for OEM-bundled Amazon apps."
+    },
+    {
+      "packageName": "com.booking",
+      "label": "Booking.com Partner Preload",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes OEM-bundled Booking.com promotional install."
+    },
+    {
+      "packageName": "com.linkedin.android",
+      "label": "LinkedIn Partner Stub",
+      "category": "social",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes factory-bundled LinkedIn stub on Samsung and Microsoft partner ROMs."
+    },
+    {
+      "packageName": "com.zhiliaoapp.musically",
+      "label": "TikTok Partner Preload",
+      "category": "social",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes OEM-preloaded regional TikTok stub."
+    },
+    {
+      "packageName": "com.microsoft.appmanager",
+      "label": "Link to Windows Companion",
+      "category": "cloud",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Preinstalled Microsoft Phone Link service on One UI and ColorOS; keep if paired to a PC."
+    },
+    {
+      "packageName": "com.microsoft.office.outlook",
+      "label": "Microsoft Outlook Preload",
+      "category": "cloud",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Factory-bundled Outlook app stub."
+    },
+    {
+      "packageName": "com.onedrive.android",
+      "label": "Microsoft OneDrive Preload",
+      "category": "cloud",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Preloaded OneDrive gallery sync stub on Samsung and Oppo devices."
+    },
+    {
+      "packageName": "com.tmobile.pr.adapt",
+      "label": "T-Mobile AppSelector",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes T-Mobile post-setup promotional app installer."
+    },
+    {
+      "packageName": "com.vzw.hss.myverizon",
+      "label": "My Verizon Carrier Stub",
+      "category": "carrier",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Carrier account management preload on Verizon devices."
+    },
+    {
+      "packageName": "de.telekom.tsc",
+      "label": "Telekom AppEnabler",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes Deutsche Telekom regional partner app auto-installer."
+    },
+    {
+      "packageName": "com.orange.aura.oobe",
+      "label": "Orange App Center",
+      "category": "carrier",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes Orange carrier onboarding app recommendations."
+    }
+  ]
+}

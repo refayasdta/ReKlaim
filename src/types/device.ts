@@ -95,6 +95,10 @@ export interface DeviceTelemetry {
   battery: BatteryStats;
 }
 
+export type BloatSafetyTier = "Recommended" | "Advanced" | "Expert" | "Unsafe";
+
+export type DevicePackageState = "installed" | "disabled" | "uninstalled";
+
 export interface BloatPresetItem {
   id: string;
   packageName: string;
@@ -102,6 +106,42 @@ export interface BloatPresetItem {
   description: string;
   safetyTier: string;
   defaultChecked: boolean;
+}
+
+export interface ScannedBloatPackage {
+  packageName: string;
+  label: string;
+  description: string;
+  catalog: string;
+  category: string;
+  safetyTier: BloatSafetyTier;
+  defaultChecked: boolean;
+  state: DevicePackageState;
+}
+
+export interface BloatwareScanResult {
+  activeOemCatalog: string;
+  totalDevicePackages: number;
+  matchedInstalledCount: number;
+  restorableCount: number;
+  packages: ScannedBloatPackage[];
+}
+
+export interface RestorePackagesRequest {
+  serial: string;
+  packages: string[];
+}
+
+export interface RestorePackageResult {
+  packageName: string;
+  success: boolean;
+  detail: string;
+}
+
+export interface RestorePackagesReport {
+  totalRequested: number;
+  succeededCount: number;
+  results: RestorePackageResult[];
 }
 
 export interface StorageChecklistItem {

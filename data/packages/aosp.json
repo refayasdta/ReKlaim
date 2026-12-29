@@ -1,0 +1,168 @@
+{
+  "$schema": "./schema.json",
+  "catalog": "aosp",
+  "name": "AOSP & Cross-OEM Preinstalls",
+  "updated": "2026-12-29",
+  "packages": [
+    {
+      "packageName": "com.facebook.services",
+      "label": "Meta Background Services",
+      "category": "social",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes factory-installed Meta background telemetry and integration daemon."
+    },
+    {
+      "packageName": "com.facebook.system",
+      "label": "Meta App Installer",
+      "category": "social",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes privileged background silent updater for preloaded Meta apps."
+    },
+    {
+      "packageName": "com.facebook.appmanager",
+      "label": "Meta App Manager",
+      "category": "social",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes background Meta package management service."
+    },
+    {
+      "packageName": "com.facebook.katana",
+      "label": "Facebook System Stub",
+      "category": "social",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes factory-bundled Facebook stub on `/system` (Play Store copy can always be installed)."
+    },
+    {
+      "packageName": "com.android.BookmarkProvider",
+      "label": "Partner Browser Bookmarks",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes preloaded sponsor bookmarks injected into browsers."
+    },
+    {
+      "packageName": "com.android.partnerbrowsercustomizations",
+      "label": "OEM Browser Homepage Promos",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes partner homepage and speed-dial ad overrides in Chrome."
+    },
+    {
+      "packageName": "com.android.dreams.basic",
+      "label": "Basic Daydreams Screensaver",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes legacy Android dock screensaver colors."
+    },
+    {
+      "packageName": "com.android.dreams.phototable",
+      "label": "Photo Table Screensaver",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes legacy docked photo slideshow screensaver."
+    },
+    {
+      "packageName": "com.android.traceur",
+      "label": "System Tracing Logger",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Developer kernel trace recorder located inside Developer Options."
+    },
+    {
+      "packageName": "com.android.egg",
+      "label": "Android Version Easter Egg",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Hidden mini-game launched when tapping Android Version in Settings."
+    },
+    {
+      "packageName": "com.android.bips",
+      "label": "Default Print Service",
+      "category": "system",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Wi-Fi Direct network printer discovery; keep if you print directly from your phone."
+    },
+    {
+      "packageName": "com.android.printspooler",
+      "label": "Android Print Spooler",
+      "category": "system",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Handles print job queues and Save-as-PDF via the system print dialog."
+    },
+    {
+      "packageName": "com.android.wallpaper.livepicker",
+      "label": "Live Wallpaper Picker",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Required only if you apply animated live `.apk` wallpapers."
+    },
+    {
+      "packageName": "com.android.stk",
+      "label": "SIM Toolkit",
+      "category": "carrier",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Legacy carrier SIM menu popups; keep if your mobile operator uses SIM banking authentication."
+    },
+    {
+      "packageName": "com.android.managedprovisioning",
+      "label": "Work Profile Provisioning",
+      "category": "system",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Sets up enterprise MDM Work Profiles and Dual Apps containers."
+    },
+    {
+      "packageName": "com.android.systemui",
+      "label": "Android System UI",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Renders status bar, notification shade, lock screen, and volume controls."
+    },
+    {
+      "packageName": "com.android.settings",
+      "label": "System Settings",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core Android configuration app; removing locks out Wi-Fi and USB settings."
+    },
+    {
+      "packageName": "com.android.phone",
+      "label": "Telephony & Cellular Core",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core cellular radio, SIM registration, and emergency calling service."
+    },
+    {
+      "packageName": "com.android.permissioncontroller",
+      "label": "AOSP Permission Controller",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core permission manager required to boot user apps."
+    },
+    {
+      "packageName": "com.android.packageinstaller",
+      "label": "Android Package Installer",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Handles APK installation and package verification dialogs."
+    }
+  ]
+}

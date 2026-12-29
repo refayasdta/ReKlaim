@@ -1,0 +1,192 @@
+{
+  "$schema": "./schema.json",
+  "catalog": "oplus",
+  "name": "Oppo ColorOS, Realme UI & OxygenOS",
+  "updated": "2026-12-29",
+  "packages": [
+    {
+      "packageName": "com.nearme.gamecenter",
+      "label": "Hot Apps & Game Center",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes home-screen Hot Apps / Hot Games promotional folders and push notifications."
+    },
+    {
+      "packageName": "com.oplus.statistics.rom",
+      "label": "ColorOS / Realme Telemetry",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops background OS diagnostic and event usage telemetry uploads."
+    },
+    {
+      "packageName": "com.nearme.statistics.rom",
+      "label": "NearMe Usage Analytics",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Legacy ColorOS and Realme UI background analytics collector."
+    },
+    {
+      "packageName": "com.heytap.habit.analysis",
+      "label": "HeyTap Behavioral Profiling",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops app-usage habit tracking used for ad and content recommendations."
+    },
+    {
+      "packageName": "com.oplus.commercial",
+      "label": "Oplus Commercial Ad Engine",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes system ad-serving SDK embedded across stock ColorOS/Realme utilities."
+    },
+    {
+      "packageName": "com.heytap.pictorial",
+      "label": "Lock Screen Magazine",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Disables rotating lock-screen story wallpapers and background cellular fetches."
+    },
+    {
+      "packageName": "com.coloros.lockscreenmagazine",
+      "label": "ColorOS Lock Screen Stories",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes legacy ColorOS lock-screen promotional carousel."
+    },
+    {
+      "packageName": "com.finshell.fin",
+      "label": "FinShell Pay",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes preinstalled regional loan and financial promotional app on Realme devices."
+    },
+    {
+      "packageName": "com.coloros.operationManual",
+      "label": "Device User Guide",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes built-in manual and tips shortcut."
+    },
+    {
+      "packageName": "com.heytap.browser",
+      "label": "HeyTap Internet Browser",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Stock Oppo/Realme browser with trending news notifications; keep Chrome or another browser."
+    },
+    {
+      "packageName": "com.heytap.market",
+      "label": "App Market",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "OEM app store pushing promotional banners; Google Play handles regular apps."
+    },
+    {
+      "packageName": "com.heytap.music",
+      "label": "HeyTap Music",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Stock offline/online music player."
+    },
+    {
+      "packageName": "com.coloros.video",
+      "label": "ColorOS Video Player",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Stock video utility; verify Photos video playback still works or use VLC."
+    },
+    {
+      "packageName": "com.coloros.backuprestore",
+      "label": "Clone Phone",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Device setup migration tool unneeded after transferring your old phone."
+    },
+    {
+      "packageName": "com.oneplus.brickmode",
+      "label": "Zen Space",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Digital detox focus timer included on OxygenOS and ColorOS."
+    },
+    {
+      "packageName": "com.oplus.games",
+      "label": "Game Assistant / Game Space",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "In-game FPS/DND overlay and performance mode switcher."
+    },
+    {
+      "packageName": "com.heytap.cloud",
+      "label": "HeyTap Cloud Sync",
+      "category": "cloud",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Disables Oppo/Realme/OnePlus cloud photo and contact synchronization."
+    },
+    {
+      "packageName": "com.heytap.themestore",
+      "label": "Theme Store",
+      "category": "system",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Removes paid wallpaper/font store; keep default theme applied before removing."
+    },
+    {
+      "packageName": "com.coloros.smartsidebar",
+      "label": "Smart Sidebar",
+      "category": "system",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Edge swipe floating window launcher in ColorOS and Realme UI."
+    },
+    {
+      "packageName": "com.coloros.safecenter",
+      "label": "ColorOS Security Center",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core ColorOS/Realme privacy and startup manager required for system stability."
+    },
+    {
+      "packageName": "com.oplus.safecenter",
+      "label": "Oplus Security Core",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core Oplus security framework; removal breaks app permissions and battery settings."
+    },
+    {
+      "packageName": "com.oplus.athena",
+      "label": "Athena Memory & Power Core",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core Oplus process scheduler; removing destabilizes system services."
+    },
+    {
+      "packageName": "com.android.launcher",
+      "label": "System Home Launcher",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Hosts ColorOS/Realme UI gesture navigation and Recents overview."
+    }
+  ]
+}

@@ -1,0 +1,216 @@
+{
+  "$schema": "./schema.json",
+  "catalog": "samsung",
+  "name": "Samsung One UI",
+  "updated": "2026-12-29",
+  "packages": [
+    {
+      "packageName": "com.samsung.android.smax",
+      "label": "Samsung Free / News Feed",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Disables the left-swipe home feed displaying sponsored news, instant games, and ads."
+    },
+    {
+      "packageName": "com.samsung.android.app.spage",
+      "label": "Samsung Free Legacy Page",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes older Samsung Daily / Bixby Home promotional card feed."
+    },
+    {
+      "packageName": "com.samsung.android.rubin.app",
+      "label": "Customization Service",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Stops background behavioral profiling used for personalized Samsung marketing prompts."
+    },
+    {
+      "packageName": "com.samsung.sree",
+      "label": "Samsung Global Goals",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes preinstalled ad-viewing charity app and charging screen banner."
+    },
+    {
+      "packageName": "com.samsung.android.DynamicLock",
+      "label": "Dynamic Lock Screen Feed",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Stops background wallpaper story downloads on the One UI lock screen."
+    },
+    {
+      "packageName": "com.samsung.android.app.tips",
+      "label": "Samsung Tips",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes tutorial notifications and feature promotion prompts after OS updates."
+    },
+    {
+      "packageName": "com.samsung.android.kidsinstaller",
+      "label": "Samsung Kids Installer Stub",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": true,
+      "description": "Removes stub shortcut for downloading Samsung Kids mode."
+    },
+    {
+      "packageName": "com.samsung.android.app.watchmanagerstub",
+      "label": "Galaxy Wearable Stub",
+      "category": "bloatware",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes factory stub if you do not pair a Galaxy Watch or Buds."
+    },
+    {
+      "packageName": "com.samsung.android.game.gamehome",
+      "label": "Samsung Gaming Hub",
+      "category": "ads",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes Game Launcher hub containing instant-play banners and game ads."
+    },
+    {
+      "packageName": "com.samsung.android.voc",
+      "label": "Samsung Members",
+      "category": "telemetry",
+      "safetyTier": "Recommended",
+      "defaultChecked": false,
+      "description": "Removes Samsung community, beta enrollment, and diagnostic promo app."
+    },
+    {
+      "packageName": "com.sec.android.app.sbrowser",
+      "label": "Samsung Internet Browser",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Samsung web browser; remove only if Chrome, Firefox, or Brave is installed."
+    },
+    {
+      "packageName": "com.samsung.android.arzone",
+      "label": "AR Zone",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Removes Samsung augmented reality camera stickers and emoji studio."
+    },
+    {
+      "packageName": "com.samsung.android.aremoji",
+      "label": "AR Emoji Avatar Engine",
+      "category": "media",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Removes 3D avatar renderer bundled with Samsung Camera."
+    },
+    {
+      "packageName": "com.samsung.android.bixby.agent",
+      "label": "Bixby Voice Assistant",
+      "category": "assistant",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Disables Samsung Bixby voice wakeups while leaving Modes & Routines intact."
+    },
+    {
+      "packageName": "com.samsung.android.visionintelligence",
+      "label": "Bixby Vision",
+      "category": "assistant",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Removes camera shopping and visual translation plug-in."
+    },
+    {
+      "packageName": "com.samsung.android.mdx",
+      "label": "Link to Windows Service",
+      "category": "cloud",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Background Microsoft Phone Link integration; remove if you do not mirror to PC."
+    },
+    {
+      "packageName": "com.samsung.android.oneconnect",
+      "label": "SmartThings",
+      "category": "cloud",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Samsung IoT & SmartTag manager; keep if you use Galaxy SmartTags or smart TVs."
+    },
+    {
+      "packageName": "com.sec.android.app.shealth",
+      "label": "Samsung Health",
+      "category": "bloatware",
+      "safetyTier": "Advanced",
+      "defaultChecked": false,
+      "description": "Background step counter and wearable fitness tracker."
+    },
+    {
+      "packageName": "com.sec.android.app.samsungapps",
+      "label": "Galaxy Store",
+      "category": "system",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Updates Samsung stock apps and Good Lock modules; removing stops Samsung-specific app updates."
+    },
+    {
+      "packageName": "com.samsung.android.scloud",
+      "label": "Samsung Cloud",
+      "category": "cloud",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Handles Samsung Account notes, Wi-Fi, and settings backup."
+    },
+    {
+      "packageName": "com.samsung.android.samsungpass",
+      "label": "Samsung Pass Autofill",
+      "category": "cloud",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Biometric password manager tied to Samsung Wallet and Knox."
+    },
+    {
+      "packageName": "com.samsung.android.game.gos",
+      "label": "Game Optimizing Service (GOS)",
+      "category": "system",
+      "safetyTier": "Expert",
+      "defaultChecked": false,
+      "description": "Throttles GPU/CPU temperatures during heavy games; removal disables thermal capping."
+    },
+    {
+      "packageName": "com.samsung.android.knox.containercore",
+      "label": "Samsung Knox Core",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Core Knox security container required for One UI boot integrity."
+    },
+    {
+      "packageName": "com.sec.android.app.launcher",
+      "label": "One UI Home Launcher",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Drives One UI home screen, taskbar, and Recents multitasking gestures."
+    },
+    {
+      "packageName": "com.samsung.android.incallui",
+      "label": "One UI In-Call Screen",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Required to display incoming and active phone calls."
+    },
+    {
+      "packageName": "com.sec.imsservice",
+      "label": "Samsung IMS & VoLTE Core",
+      "category": "system",
+      "safetyTier": "Unsafe",
+      "defaultChecked": false,
+      "description": "Protected: Handles VoLTE, Wi-Fi Calling, and SMS over LTE/5G networks."
+    }
+  ]
+}
